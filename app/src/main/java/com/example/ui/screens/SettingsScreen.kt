@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.prefs.AppSettings
 import com.example.data.prefs.ArchiveProbeMode
@@ -492,6 +493,18 @@ fun SettingsScreen(
             ) {
                 Text(stringResource(R.string.action_save))
             }
+        }
+
+        item {
+            Text(
+                text = "Версия приложения: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .testTag("settings_app_version")
+            )
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }

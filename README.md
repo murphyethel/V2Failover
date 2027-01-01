@@ -2,7 +2,7 @@
 
 Автономный Android VPN-клиент на базе **Jetpack Compose** и встроенного ядра **Xray-core (libXray 26.6.27)** с мониторингом доступности YouTube, Telegram и Gemini/AI Studio, автоматическим переключением серверов и сохранением рабочих узлов в архив.
 
-**Текущая версия:** `1.2.0` (`versionCode = 3`)
+**Текущая версия:** `1.2.1` (`versionCode = 4`)
 
 ## Основные возможности
 
@@ -70,6 +70,12 @@
 4. Создаёт тег `v<versionName>`, публикует **GitHub Release** и прикрепляет файл `V2Failover-v<versionName>.apk`.
 
 ## История версий
+
+### `1.2.1` (`versionCode = 4`)
+- На вкладке «Монитор» добавлены метки наличия рекламы YouTube и кнопка «Избранное» (звёздочка) в верхнем баннере, карточке активного узла и списках резервных серверов.
+- Добавлен workflow `.github/workflows/ci.yml` для автоматической проверки сборки и тестов на Pull Request.
+- Workflow `.github/workflows/release.yml` и `ci.yml` обновлены до версий экшенов с поддержкой Node.js 24 (`actions/checkout@v6`, `actions/setup-java@v5`, `gradle/actions/setup-gradle@v6`).
+- Добавлен файл `.env.example` для корректной работы Secrets Gradle Plugin.
 
 ### `1.2.0` (`versionCode = 3`)
 - Добавлен GitHub Actions workflow для автоматической сборки и публикации `debug APK` в GitHub Releases при изменении версии.

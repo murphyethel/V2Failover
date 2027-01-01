@@ -327,7 +327,9 @@ fun MainScreen(viewModel: AppViewModel) {
                                 onConfirmRestoreBackup = { mode, applySettings ->
                                     viewModel.confirmRestoreBackup(context, mode, applySettings)
                                 },
-                                onDismissPendingBackup = viewModel::dismissPendingBackup
+                                onDismissPendingBackup = viewModel::dismissPendingBackup,
+                                updateState = state.updateState,
+                                onCheckForUpdate = { repoUrl -> viewModel.checkForAppUpdate(repoUrl) }
                             )
                         }
                     }

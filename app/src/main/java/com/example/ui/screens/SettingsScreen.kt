@@ -20,8 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +63,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.BuildConfig
 import com.example.R
 import com.example.core.AppBackupData
+import com.example.core.AppUpdateChecker
+import com.example.core.AppUpdateState
 import com.example.core.BackupManager
 import com.example.core.BackupRestoreMode
 import com.example.data.prefs.AppSettings
@@ -114,6 +120,8 @@ fun SettingsScreen(
     onLoadBackup: (Uri) -> Unit = {},
     onConfirmRestoreBackup: (BackupRestoreMode, Boolean) -> Unit = { _, _ -> },
     onDismissPendingBackup: () -> Unit = {},
+    updateState: AppUpdateState = AppUpdateState.Idle,
+    onCheckForUpdate: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var useSocks by remember(settings.useSocksProxy) { mutableStateOf(settings.useSocksProxy) }
@@ -636,7 +644,7 @@ fun SettingsScreen(
         }
 
         item {
-            SettingsCard(title = "Версия и релизы GitHub") {
+            SettingsCard(title = "Версия и обновления") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -650,7 +658,7 @@ fun SettingsScreen(
                             modifier = Modifier.testTag("settings_app_version")
                         )
                         Text(
-                            text = releasesUrl ?: "Ссылка подставится автоматически в APK из GitHub Actions или укажите репозиторий вручную.",
+                            text = releasesUrl ?: "Укажите ссылку на репозиторий GitHub, чтобы проверять новые версии.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -666,31 +674,176 @@ fun SettingsScreen(
                     }
                 }
 
-                if (releasesUrl != null) {
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(releasesUrl)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                when (updateState) {
+                    is AppUpdateState.UpdateAvailable -> {
+                        val rel = updateState.release
+                        val sizeText = AppUpdateChecker.formatBytesMb(rel.apkSizeBytes)
+                        val downloadTarget = rel.apkDownloadUrl ?: rel.releaseUrl
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_update_available_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.SystemUpdate,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append("Доступна новая версия: ${rel.tagName}")
+                                            if (sizeText != null) append(" ($sizeText)")
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
-                                context.startActivity(intent)
-                            }.onFailure {
-                                onShowMessage("Не удалось открыть ссылку")
+                                if (rel.notes.isNotBlank()) {
+                                    Text(
+                                        text = rel.notes.take(400) + if (rel.notes.length > 400) "…" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadTarget)).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(intent)
+                                        }.onFailure {
+                                            onShowMessage("Не удалось открыть ссылку загрузки")
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("settings_download_update_button"),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FileDownload,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(if (rel.apkDownloadUrl != null) "Скачать APK (${rel.tagName})" else "Открыть обновление")
+                                }
                             }
-                        },
+                        }
+                    }
+                    is AppUpdateState.UpToDate -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("settings_update_uptodate_row")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Установлена последняя версия (${updateState.currentVersion})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    is AppUpdateState.Error -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("settings_update_error_row")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = updateState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    else -> Unit
+                }
+
+                val isCheckingUpdate = updateState is AppUpdateState.Checking
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = { onCheckForUpdate(githubRepoUrl.trim().takeIf { it.isNotEmpty() }) },
+                        enabled = !isCheckingUpdate,
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .height(48.dp)
-                            .testTag("settings_github_release_link"),
-                        shape = RoundedCornerShape(12.dp)
+                            .testTag("settings_check_update_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Открыть релизы на GitHub")
+                        if (isCheckingUpdate) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isCheckingUpdate) "Проверка…" else "Проверить", maxLines = 1)
+                    }
+
+                    if (releasesUrl != null) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(releasesUrl)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                }.onFailure {
+                                    onShowMessage("Не удалось открыть ссылку")
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_github_release_link"),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Все релизы", maxLines = 1)
+                        }
                     }
                 }
 

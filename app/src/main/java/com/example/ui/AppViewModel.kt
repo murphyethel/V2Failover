@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.V2FailoverApp
 import com.example.core.AppBackupData
+import com.example.core.AppUpdateChecker
+import com.example.core.AppUpdateState
 import com.example.core.BackupManager
 import com.example.core.BackupParseResult
 import com.example.core.BackupRestoreMode
@@ -47,6 +49,7 @@ data class MainUiState(
     val patchTargetRemarks: String? = null,
     val pendingBackup: AppBackupData? = null,
     val isBackupBusy: Boolean = false,
+    val updateState: AppUpdateState = AppUpdateState.Idle,
     val snackbarMessage: String? = null,
     val isImporting: Boolean = false
 )
@@ -64,6 +67,7 @@ private data class OverlayState(
     val patchTargetRemarks: String? = null,
     val pendingBackup: AppBackupData? = null,
     val isBackupBusy: Boolean = false,
+    val updateState: AppUpdateState = AppUpdateState.Idle,
     val snackbarMessage: String? = null,
     val isImporting: Boolean = false
 )
@@ -101,6 +105,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             patchTargetRemarks = ov.patchTargetRemarks,
             pendingBackup = ov.pendingBackup,
             isBackupBusy = ov.isBackupBusy,
+            updateState = ov.updateState,
             snackbarMessage = ov.snackbarMessage,
             isImporting = ov.isImporting
         )
@@ -617,6 +622,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     snackbarMessage = "Ошибка восстановления: ${res.exceptionOrNull()?.message ?: "сбой записи"}"
                 )
             }
+        }
+    }
+
+    fun checkForAppUpdate(customRepoUrlOverride: String? = null) {
+        if (overlay.value.updateState is AppUpdateState.Checking) return
+        val repoUrl = customRepoUrlOverride ?: uiState.value.settings.githubRepoUrl
+        val repoRef = AppUpdateChecker.parseGitHubRepo(repoUrl, BuildConfig.GITHUB_RELEASES_URL)
+        if (repoRef == null) {
+            overlay.value = overlay.value.copy(
+                updateState = AppUpdateState.Error(
+                    "Укажите корректную ссылку на репозиторий GitHub (например, https://github.com/user/repo)"
+                )
+            )
+            return
+        }
+        viewModelScope.launch {
+            overlay.value = overlay.value.copy(updateState = AppUpdateState.Checking)
+            val result = AppUpdateChecker.checkLatestRelease(
+                repoRef = repoRef,
+                currentVersion = BuildConfig.VERSION_NAME
+            )
+            val msg = when (result) {
+                is AppUpdateState.UpdateAvailable -> "Доступна новая версия: ${result.release.tagName}"
+                is AppUpdateState.UpToDate -> "Установлена последняя версия (${result.currentVersion})"
+                is AppUpdateState.Error -> result.message
+                else -> null
+            }
+            overlay.value = overlay.value.copy(
+                updateState = result,
+                snackbarMessage = msg
+            )
         }
     }
 

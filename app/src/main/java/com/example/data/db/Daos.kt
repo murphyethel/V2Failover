@@ -70,6 +70,9 @@ interface SubscriptionDao {
 
     @Query("DELETE FROM subscriptions WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM subscriptions")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -244,6 +247,9 @@ interface CustomServerDao {
 
     @Query("DELETE FROM custom_servers WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("DELETE FROM custom_servers")
+    suspend fun deleteAll()
 
     @Transaction
     suspend fun replaceSubscriptionServers(subId: Long, servers: List<CustomServerEntity>): List<Long> {

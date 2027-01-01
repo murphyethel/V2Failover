@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,12 +20,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -50,10 +58,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
 import com.example.BuildConfig
 import com.example.R
+import com.example.core.AppBackupData
+import com.example.core.BackupManager
+import com.example.core.BackupRestoreMode
 import com.example.data.prefs.AppSettings
 import com.example.data.prefs.ArchiveProbeMode
 import com.example.data.prefs.SplitTunnelMode
 import com.example.ui.components.formatTimeShort
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 internal fun resolveGitHubReleasesUrl(customRepoUrl: String, buildConfigUrl: String): String? {
     val trimmedCustom = customRepoUrl.trim().trimEnd('/')
@@ -91,6 +105,15 @@ fun SettingsScreen(
     standbyLastCheckedMs: Long? = null,
     archiveActiveSlotsCount: Int = 0,
     archiveLastCheckedMs: Long? = null,
+    subscriptionsCount: Int = 0,
+    serversCount: Int = 0,
+    archivedCount: Int = 0,
+    isBackupBusy: Boolean = false,
+    pendingBackup: AppBackupData? = null,
+    onExportBackup: (Uri) -> Unit = {},
+    onLoadBackup: (Uri) -> Unit = {},
+    onConfirmRestoreBackup: (BackupRestoreMode, Boolean) -> Unit = { _, _ -> },
+    onDismissPendingBackup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var useSocks by remember(settings.useSocksProxy) { mutableStateOf(settings.useSocksProxy) }
@@ -126,6 +149,16 @@ fun SettingsScreen(
     val context = LocalContext.current
     val releasesUrl = remember(settings.githubRepoUrl) {
         resolveGitHubReleasesUrl(settings.githubRepoUrl, BuildConfig.GITHUB_RELEASES_URL)
+    }
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) onExportBackup(uri)
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) onLoadBackup(uri)
     }
 
     LazyColumn(
@@ -535,6 +568,73 @@ fun SettingsScreen(
             }
         }
 
+        // Full Backup Export / Import for device migration
+        item {
+            SettingsCard(title = "Перенос и резервная копия") {
+                val archivePart = if (archivedCount > 0) " (в архиве: $archivedCount)" else ""
+                Text(
+                    text = "Сохраняет все настройки, подписки, серверы, избранное, архив и список приложений для Split Tunnel в один JSON-файл для переноса на другое устройство.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Сейчас в приложении: подписок $subscriptionsCount • серверов $serversCount$archivePart",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = { exportBackupLauncher.launch(BackupManager.suggestedFileName()) },
+                        enabled = !isBackupBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("settings_export_backup_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp)
+                    ) {
+                        if (isBackupBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.FileUpload,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Экспорт", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        enabled = !isBackupBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("settings_import_backup_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FileDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Импорт", maxLines = 1)
+                    }
+                }
+            }
+        }
+
         item {
             SettingsCard(title = "Версия и релизы GitHub") {
                 Row(
@@ -627,6 +727,167 @@ fun SettingsScreen(
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+
+    if (pendingBackup != null) {
+        BackupRestoreDialog(
+            backup = pendingBackup,
+            onConfirm = onConfirmRestoreBackup,
+            onDismiss = onDismissPendingBackup
+        )
+    }
+}
+
+@Composable
+private fun BackupRestoreDialog(
+    backup: AppBackupData,
+    onConfirm: (BackupRestoreMode, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var mode by remember(backup) { mutableStateOf(BackupRestoreMode.REPLACE) }
+    var applySettings by remember(backup) { mutableStateOf(backup.settings != null) }
+    val dateFormatted = remember(backup.exportedAtMs) {
+        SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(backup.exportedAtMs))
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Восстановление резервной копии") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = buildString {
+                        append("Дата: $dateFormatted")
+                        if (!backup.appVersionName.isNullOrBlank()) {
+                            append(" • v${backup.appVersionName}")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Подписок: ${backup.subscriptions.size}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Серверов: ${backup.activeSubscriptionsServersCount} • В архиве: ${backup.archivedCount} • Избранных: ${backup.favoritesCount}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (backup.settings != null) "Настройки приложения: включены" else "Настройки приложения: отсутствуют",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Режим восстановления",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                BackupModeOptionRow(
+                    title = "Заменить все данные",
+                    subtitle = "Для полного переноса на новое устройство",
+                    selected = mode == BackupRestoreMode.REPLACE,
+                    onClick = { mode = BackupRestoreMode.REPLACE },
+                    testTag = "backup_mode_replace"
+                )
+                BackupModeOptionRow(
+                    title = "Объединить с текущими",
+                    subtitle = "Добавит недостающие подписки и серверы без дублей",
+                    selected = mode == BackupRestoreMode.MERGE,
+                    onClick = { mode = BackupRestoreMode.MERGE },
+                    testTag = "backup_mode_merge"
+                )
+
+                if (mode == BackupRestoreMode.MERGE && backup.settings != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Применить настройки из файла",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Switch(
+                            checked = applySettings,
+                            onCheckedChange = { applySettings = it },
+                            modifier = Modifier.testTag("backup_apply_settings_switch")
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val effectiveApplySettings = (mode == BackupRestoreMode.REPLACE || applySettings) && backup.settings != null
+                    onConfirm(mode, effectiveApplySettings)
+                },
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("backup_restore_confirm_button")
+            ) {
+                Text("Восстановить")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("backup_restore_cancel_button")
+            ) {
+                Text("Отмена")
+            }
+        }
+    )
+}
+
+@Composable
+private fun BackupModeOptionRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

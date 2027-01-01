@@ -5,7 +5,12 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.V2FailoverApp
+import com.example.core.AppBackupData
+import com.example.core.BackupManager
+import com.example.core.BackupParseResult
+import com.example.core.BackupRestoreMode
 import com.example.core.CandidateQueue
 import com.example.core.FailoverEngine
 import com.example.core.PatchReport
@@ -40,6 +45,8 @@ data class MainUiState(
     val candidateQueue: CandidateQueue = CandidateQueue(null, "Не выбрана", emptyList(), emptyList(), emptyList()),
     val patchReport: PatchReport? = null,
     val patchTargetRemarks: String? = null,
+    val pendingBackup: AppBackupData? = null,
+    val isBackupBusy: Boolean = false,
     val snackbarMessage: String? = null,
     val isImporting: Boolean = false
 )
@@ -55,6 +62,8 @@ private data class BaseStreams(
 private data class OverlayState(
     val patchReport: PatchReport? = null,
     val patchTargetRemarks: String? = null,
+    val pendingBackup: AppBackupData? = null,
+    val isBackupBusy: Boolean = false,
     val snackbarMessage: String? = null,
     val isImporting: Boolean = false
 )
@@ -90,6 +99,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             candidateQueue = queue,
             patchReport = ov.patchReport,
             patchTargetRemarks = ov.patchTargetRemarks,
+            pendingBackup = ov.pendingBackup,
+            isBackupBusy = ov.isBackupBusy,
             snackbarMessage = ov.snackbarMessage,
             isImporting = ov.isImporting
         )
@@ -501,6 +512,111 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.clearLogs()
             overlay.value = overlay.value.copy(snackbarMessage = "Журнал очищен")
+        }
+    }
+
+    fun exportBackupToUri(context: Context, uri: Uri) {
+        if (overlay.value.isBackupBusy) return
+        viewModelScope.launch {
+            overlay.value = overlay.value.copy(isBackupBusy = true)
+            val result = runCatching {
+                val json = repo.exportBackupJson(
+                    appVersionName = BuildConfig.VERSION_NAME,
+                    appVersionCode = BuildConfig.VERSION_CODE
+                )
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri, "wt")
+                        ?: error("Не удалось открыть файл для записи")
+                    out.bufferedWriter(Charsets.UTF_8).use { writer ->
+                        writer.write(json)
+                    }
+                }
+            }
+            val msg = if (result.isSuccess) {
+                val subsCount = uiState.value.subscriptions.size
+                val serversCount = uiState.value.servers.size
+                "Резервная копия сохранена (подписок: $subsCount, серверов: $serversCount)"
+            } else {
+                "Ошибка экспорта: ${result.exceptionOrNull()?.message ?: "не удалось записать файл"}"
+            }
+            overlay.value = overlay.value.copy(isBackupBusy = false, snackbarMessage = msg)
+        }
+    }
+
+    fun loadBackupFromUri(context: Context, uri: Uri) {
+        if (overlay.value.isBackupBusy) return
+        viewModelScope.launch {
+            overlay.value = overlay.value.copy(isBackupBusy = true)
+            val raw = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (raw.isNullOrBlank()) {
+                overlay.value = overlay.value.copy(
+                    isBackupBusy = false,
+                    snackbarMessage = "Не удалось прочитать файл резервной копии"
+                )
+                return@launch
+            }
+            when (val parsed = BackupManager.parseFromJson(raw)) {
+                is BackupParseResult.Success -> {
+                    overlay.value = overlay.value.copy(
+                        isBackupBusy = false,
+                        pendingBackup = parsed.backup
+                    )
+                }
+                is BackupParseResult.Error -> {
+                    overlay.value = overlay.value.copy(
+                        isBackupBusy = false,
+                        snackbarMessage = parsed.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissPendingBackup() {
+        overlay.value = overlay.value.copy(pendingBackup = null)
+    }
+
+    fun confirmRestoreBackup(
+        context: Context,
+        mode: BackupRestoreMode,
+        applySettings: Boolean
+    ) {
+        val backup = overlay.value.pendingBackup ?: return
+        if (overlay.value.isBackupBusy) return
+        viewModelScope.launch {
+            val wasVpn = uiState.value.runtime.isVpnRunning
+            val prevActiveRaw = uiState.value.activeServer?.rawJson
+            overlay.value = overlay.value.copy(isBackupBusy = true, pendingBackup = null)
+            val res = runCatching {
+                repo.restoreBackup(backup = backup, mode = mode, applySettings = applySettings)
+            }
+            if (res.isSuccess) {
+                val r = res.getOrThrow()
+                val msg = buildString {
+                    append(if (r.mode == BackupRestoreMode.REPLACE) "Восстановлено" else "Объединено")
+                    append(": подписок ${r.subscriptionsAdded}, серверов ${r.serversAdded}")
+                    if (r.serversSkippedDuplicates > 0) append(" (дублей: ${r.serversSkippedDuplicates})")
+                    if (r.settingsApplied) append(", настройки применены")
+                }
+                overlay.value = overlay.value.copy(isBackupBusy = false, snackbarMessage = msg)
+                if (wasVpn) {
+                    val nextActive = repo.getActiveServerOnce()
+                    if (nextActive == null) {
+                        com.example.service.V2FailoverVpnService.stop(context)
+                    } else if (nextActive.rawJson != prevActiveRaw || r.settingsApplied) {
+                        com.example.service.V2FailoverVpnService.reload(context)
+                    }
+                }
+            } else {
+                overlay.value = overlay.value.copy(
+                    isBackupBusy = false,
+                    snackbarMessage = "Ошибка восстановления: ${res.exceptionOrNull()?.message ?: "сбой записи"}"
+                )
+            }
         }
     }
 

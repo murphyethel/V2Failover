@@ -316,7 +316,18 @@ fun MainScreen(viewModel: AppViewModel) {
                                 standbyActiveCount = state.runtime.standbyActiveCount,
                                 standbyLastCheckedMs = state.runtime.standbyLastCheckedMs,
                                 archiveActiveSlotsCount = state.runtime.archiveActiveSlotsCount,
-                                archiveLastCheckedMs = state.runtime.archiveLastCheckedMs
+                                archiveLastCheckedMs = state.runtime.archiveLastCheckedMs,
+                                subscriptionsCount = state.subscriptions.size,
+                                serversCount = state.servers.count { !it.isArchived },
+                                archivedCount = state.servers.count { it.isArchived },
+                                isBackupBusy = state.isBackupBusy,
+                                pendingBackup = state.pendingBackup,
+                                onExportBackup = { uri -> viewModel.exportBackupToUri(context, uri) },
+                                onLoadBackup = { uri -> viewModel.loadBackupFromUri(context, uri) },
+                                onConfirmRestoreBackup = { mode, applySettings ->
+                                    viewModel.confirmRestoreBackup(context, mode, applySettings)
+                                },
+                                onDismissPendingBackup = viewModel::dismissPendingBackup
                             )
                         }
                     }

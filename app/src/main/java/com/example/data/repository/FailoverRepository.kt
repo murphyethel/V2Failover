@@ -1,6 +1,10 @@
 package com.example.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
+import com.example.core.AppBackupData
+import com.example.core.BackupManager
+import com.example.core.BackupRestoreMode
 import com.example.core.CandidateProbeSlot
 import com.example.core.CustomConfigPatcher
 import com.example.core.FailoverEngine
@@ -96,6 +100,14 @@ data class RefreshSubscriptionsResult(
     val errors: List<String>,
     val archivedCount: Int = 0,
     val restoredFromArchiveCount: Int = 0
+)
+
+data class BackupRestoreResult(
+    val subscriptionsAdded: Int,
+    val serversAdded: Int,
+    val serversSkippedDuplicates: Int,
+    val settingsApplied: Boolean,
+    val mode: BackupRestoreMode
 )
 
 class FailoverRepository(
@@ -1627,6 +1639,177 @@ class FailoverRepository(
             localSocksPort = samplePort,
             slimRuLists = settings.slimRuLists
         )
+    }
+
+    suspend fun exportBackupJson(
+        appVersionName: String,
+        appVersionCode: Int
+    ): String = withContext(Dispatchers.IO) {
+        val settings = settingsRepo.getSnapshot()
+        val subs = subDao.getAllOnce()
+        val servers = serverDao.getAllOnce()
+        BackupManager.exportToJson(
+            settings = settings,
+            subscriptions = subs,
+            servers = servers,
+            appVersionName = appVersionName,
+            appVersionCode = appVersionCode
+        )
+    }
+
+    suspend fun restoreBackup(
+        backup: AppBackupData,
+        mode: BackupRestoreMode,
+        applySettings: Boolean
+    ): BackupRestoreResult = withContext(Dispatchers.IO) {
+        var subsAdded = 0
+        var serversAdded = 0
+        var skippedDuplicates = 0
+
+        database.withTransaction {
+            val subIdMap = mutableMapOf<Long, Long>()
+            var fallbackSubId: Long? = null
+
+            if (mode == BackupRestoreMode.REPLACE) {
+                serverDao.deleteAll()
+                subDao.deleteAll()
+
+                backup.subscriptions.forEach { sub ->
+                    val newId = subDao.insert(sub.copy(id = 0L))
+                    subIdMap[sub.id] = newId
+                    if (fallbackSubId == null) fallbackSubId = newId
+                    subsAdded++
+                }
+
+                val serversToInsert = if (backup.servers.isNotEmpty()) {
+                    var activeAssigned = false
+                    backup.servers.map { srv ->
+                        val mappedSubId = subIdMap[srv.subscriptionId] ?: fallbackSubId ?: run {
+                            val newId = subDao.insert(
+                                SubscriptionEntity(
+                                    name = srv.originSubscriptionName?.ifBlank { null } ?: "Восстановленная подписка",
+                                    lastUpdatedMs = System.currentTimeMillis()
+                                )
+                            )
+                            fallbackSubId = newId
+                            subsAdded++
+                            newId
+                        }
+                        val keepActive = srv.isActive && !activeAssigned
+                        if (keepActive) activeAssigned = true
+                        srv.copy(id = 0L, subscriptionId = mappedSubId, isActive = keepActive)
+                    }
+                } else {
+                    emptyList()
+                }
+
+                if (serversToInsert.isNotEmpty()) {
+                    val insertedIds = serverDao.insertAll(serversToInsert)
+                    serversAdded = insertedIds.size
+                    if (serversToInsert.none { it.isActive } && insertedIds.isNotEmpty()) {
+                        serverDao.setActiveServer(insertedIds.first())
+                    }
+                }
+            } else {
+                val existingSubs = subDao.getAllOnce().toMutableList()
+                val existingServers = serverDao.getAllOnce()
+                val hasActiveAlready = existingServers.any { it.isActive }
+                val existingKeys = existingServers.mapTo(mutableSetOf()) { srv ->
+                    serverDedupKey(srv)
+                }
+
+                backup.subscriptions.forEach { sub ->
+                    val match = existingSubs.firstOrNull {
+                        !sub.url.isNullOrBlank() && it.url == sub.url
+                    } ?: existingSubs.firstOrNull {
+                        sub.url.isNullOrBlank() && it.url.isNullOrBlank() && it.name.equals(sub.name, ignoreCase = true)
+                    }
+                    if (match != null) {
+                        subIdMap[sub.id] = match.id
+                        if (fallbackSubId == null) fallbackSubId = match.id
+                    } else {
+                        val inserted = sub.copy(id = 0L)
+                        val newId = subDao.insert(inserted)
+                        existingSubs.add(inserted.copy(id = newId))
+                        subIdMap[sub.id] = newId
+                        if (fallbackSubId == null) fallbackSubId = newId
+                        subsAdded++
+                    }
+                }
+                if (fallbackSubId == null) {
+                    fallbackSubId = existingSubs.firstOrNull()?.id
+                }
+
+                var activeAssigned = hasActiveAlready
+                val serversToInsert = mutableListOf<CustomServerEntity>()
+                backup.servers.forEach { srv ->
+                    val mappedSubId = subIdMap[srv.subscriptionId] ?: fallbackSubId ?: run {
+                        val newId = subDao.insert(
+                            SubscriptionEntity(
+                                name = srv.originSubscriptionName?.ifBlank { null } ?: "Восстановленная подписка",
+                                lastUpdatedMs = System.currentTimeMillis()
+                            )
+                        )
+                        fallbackSubId = newId
+                        subsAdded++
+                        newId
+                    }
+                    val mapped = srv.copy(id = 0L, subscriptionId = mappedSubId)
+                    val key = serverDedupKey(mapped)
+                    if (!existingKeys.add(key)) {
+                        skippedDuplicates++
+                        return@forEach
+                    }
+                    val keepActive = mapped.isActive && !activeAssigned
+                    if (keepActive) activeAssigned = true
+                    serversToInsert.add(mapped.copy(isActive = keepActive))
+                }
+
+                if (serversToInsert.isNotEmpty()) {
+                    val insertedIds = serverDao.insertAll(serversToInsert)
+                    serversAdded = insertedIds.size
+                    if (!activeAssigned && insertedIds.isNotEmpty()) {
+                        serverDao.setActiveServer(insertedIds.first())
+                    }
+                }
+            }
+        }
+
+        val willApplySettings = (mode == BackupRestoreMode.REPLACE || applySettings) && backup.settings != null
+        if (willApplySettings && backup.settings != null) {
+            settingsRepo.update { backup.settings }
+        }
+
+        _runtime.update { it.copy(consecutiveFails = 0) }
+        logDao.insert(
+            ProbeLogEntity(
+                eventType = "INFO",
+                serverRemarks = "Резервная копия",
+                youtubeOk = null,
+                telegramOk = null,
+                totalLatencyMs = null,
+                details = buildString {
+                    append(if (mode == BackupRestoreMode.REPLACE) "Полное восстановление" else "Объединение копии")
+                    append(": +$subsAdded подп., +$serversAdded серв.")
+                    if (skippedDuplicates > 0) append(", пропущено дублей: $skippedDuplicates")
+                    if (willApplySettings) append(", настройки применены")
+                }
+            )
+        )
+        refreshNetworkHealth()
+
+        BackupRestoreResult(
+            subscriptionsAdded = subsAdded,
+            serversAdded = serversAdded,
+            serversSkippedDuplicates = skippedDuplicates,
+            settingsApplied = willApplySettings,
+            mode = mode
+        )
+    }
+
+    private fun serverDedupKey(srv: CustomServerEntity): String {
+        val coreKey = srv.endpointFingerprint?.takeIf { it.isNotBlank() } ?: srv.rawJson.trim()
+        return "${srv.subscriptionId}|${srv.isArchived}|$coreKey"
     }
 
     private fun stripYtPrefix(detail: String): String =

@@ -40,12 +40,45 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.prefs.AppSettings
 import com.example.data.prefs.ArchiveProbeMode
 import com.example.data.prefs.SplitTunnelMode
 import com.example.ui.components.formatTimeShort
+
+internal fun resolveGitHubReleasesUrl(customRepoUrl: String, buildConfigUrl: String): String? {
+    val trimmedCustom = customRepoUrl.trim().trimEnd('/')
+    if (trimmedCustom.isNotEmpty()) {
+        if (trimmedCustom.any { it.isWhitespace() }) return null
+        val explicitScheme = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):").find(trimmedCustom)?.groupValues?.getOrNull(1)?.lowercase()
+        val withScheme = when {
+            explicitScheme == "http" || explicitScheme == "https" -> trimmedCustom
+            explicitScheme != null -> return null
+            else -> "https://$trimmedCustom"
+        }
+        val uri = runCatching { Uri.parse(withScheme) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "https" && scheme != "http") return null
+        val host = uri.host?.lowercase() ?: return null
+        if (!host.contains('.')) return null
+        return if (host.endsWith("github.com") && !withScheme.contains("/releases", ignoreCase = true)) {
+            "$withScheme/releases"
+        } else {
+            withScheme
+        }
+    }
+    val trimmedBuild = buildConfigUrl.trim()
+    return trimmedBuild.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -88,6 +121,12 @@ fun SettingsScreen(
     var archiveDeleteFails by remember(settings.archiveDeleteAfterFails) { mutableStateOf(settings.archiveDeleteAfterFails.toString()) }
     var archiveProbeMode by remember(settings.archiveProbeMode) { mutableStateOf(settings.archiveProbeMode) }
     var archiveIntervalHours by remember(settings.archiveProbeIntervalHours) { mutableStateOf(settings.archiveProbeIntervalHours.toString()) }
+    var githubRepoUrl by remember(settings.githubRepoUrl) { mutableStateOf(settings.githubRepoUrl) }
+    var showGithubEditor by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val releasesUrl = remember(settings.githubRepoUrl) {
+        resolveGitHubReleasesUrl(settings.githubRepoUrl, BuildConfig.GITHUB_RELEASES_URL)
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -480,7 +519,8 @@ fun SettingsScreen(
                             archiveDeleteAfterDays = archiveDeleteDays.toIntOrNull() ?: current.archiveDeleteAfterDays,
                             archiveDeleteAfterFails = archiveDeleteFails.toIntOrNull() ?: current.archiveDeleteAfterFails,
                             archiveProbeMode = archiveProbeMode,
-                            archiveProbeIntervalHours = archiveIntervalHours.toIntOrNull() ?: current.archiveProbeIntervalHours
+                            archiveProbeIntervalHours = archiveIntervalHours.toIntOrNull() ?: current.archiveProbeIntervalHours,
+                            githubRepoUrl = githubRepoUrl
                         )
                     }
                     onShowMessage("Настройки сохранены")
@@ -496,15 +536,94 @@ fun SettingsScreen(
         }
 
         item {
-            Text(
-                text = "Версия приложения: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .testTag("settings_app_version")
-            )
+            SettingsCard(title = "Версия и релизы GitHub") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "V2Failover ${BuildConfig.VERSION_NAME} (сборка ${BuildConfig.VERSION_CODE})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("settings_app_version")
+                        )
+                        Text(
+                            text = releasesUrl ?: "Ссылка подставится автоматически в APK из GitHub Actions или укажите репозиторий вручную.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = { showGithubEditor = !showGithubEditor },
+                        modifier = Modifier.testTag("settings_github_edit_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Изменить ссылку GitHub"
+                        )
+                    }
+                }
+
+                if (releasesUrl != null) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(releasesUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            }.onFailure {
+                                onShowMessage("Не удалось открыть ссылку")
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_github_release_link"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Открыть релизы на GitHub")
+                    }
+                }
+
+                if (showGithubEditor || releasesUrl == null) {
+                    OutlinedTextField(
+                        value = githubRepoUrl,
+                        onValueChange = { githubRepoUrl = it },
+                        label = { Text("URL репозитория GitHub") },
+                        placeholder = { Text("https://github.com/user/repo") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_github_url_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = {
+                                onSave { current -> current.copy(githubRepoUrl = githubRepoUrl.trim()) }
+                                showGithubEditor = false
+                                onShowMessage("Ссылка GitHub сохранена")
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_github_save_button")
+                        ) {
+                            Text("Сохранить ссылку")
+                        }
+                    }
+                }
+            }
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }

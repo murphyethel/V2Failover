@@ -57,6 +57,7 @@ import com.example.ui.screens.ServersScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplitTunnelSheet
 import com.example.ui.screens.SubscriptionsManagerSheet
+import com.example.ui.screens.resolveGitHubReleasesUrl
 import com.example.ui.screens.sortServers
 import com.example.ui.theme.V2FailoverTheme
 import kotlinx.coroutines.flow.first
@@ -1415,6 +1416,41 @@ class V2FailoverDataAndUiTest {
         composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("probe_server_button_12"))
         composeRule.onNodeWithText("DE-AdBlock").assertExists()
         composeRule.onNodeWithText("US-WithAds").assertDoesNotExist()
+    }
+
+    @Test
+    fun `resolveGitHubReleasesUrl normalizes repo URL and falls back to BuildConfig`() {
+        assertEquals(
+            "https://github.com/alice/v2failover/releases",
+            resolveGitHubReleasesUrl("https://github.com/alice/v2failover", "")
+        )
+        assertEquals(
+            "https://github.com/alice/v2failover/releases/tag/v1.2.0",
+            resolveGitHubReleasesUrl("https://github.com/alice/v2failover/releases/tag/v1.2.0", "")
+        )
+        assertEquals(
+            "https://github.com/alice/v2failover/releases/tag/v1.2.0",
+            resolveGitHubReleasesUrl("", "https://github.com/alice/v2failover/releases/tag/v1.2.0")
+        )
+        assertNull(resolveGitHubReleasesUrl("javascript:alert(1)", ""))
+        assertNull(resolveGitHubReleasesUrl("", ""))
+    }
+
+    @Test
+    fun `SettingsScreen shows app version and GitHub Releases link at bottom`() {
+        composeRule.setContent {
+            V2FailoverTheme {
+                SettingsScreen(
+                    settings = AppSettings(githubRepoUrl = "https://github.com/alice/v2failover"),
+                    onOpenSplitTunnel = {},
+                    onSave = {},
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("settings_github_release_link"))
+        composeRule.onNodeWithTag("settings_app_version").assertExists()
+        composeRule.onNodeWithTag("settings_github_release_link").assertExists()
     }
 
     private fun sampleServerEntity(

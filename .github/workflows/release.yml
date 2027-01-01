@@ -1,0 +1,132 @@
+name: Build and Release Debug APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read app version from Gradle
+        id: version
+        run: |
+          VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
+            echo "Could not parse versionName/versionCode from app/build.gradle.kts"
+            exit 1
+          fi
+          TAG="v${VERSION_NAME}"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "tag_exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag_exists=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Detected ${TAG} (versionCode=${VERSION_CODE})"
+
+      - name: Skip if release tag already exists
+        if: steps.version.outputs.tag_exists == 'true' && github.event_name != 'workflow_dispatch'
+        run: echo "Tag ${{ steps.version.outputs.tag }} already exists; skipping release."
+
+      - name: Set up JDK 21
+        if: steps.version.outputs.tag_exists != 'true' || github.event_name == 'workflow_dispatch'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        if: steps.version.outputs.tag_exists != 'true' || github.event_name == 'workflow_dispatch'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore debug keystore
+        if: steps.version.outputs.tag_exists != 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          if [ -s debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build debug APK
+        if: steps.version.outputs.tag_exists != 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_RELEASES_URL: https://github.com/${{ github.repository }}/releases/tag/${{ steps.version.outputs.tag }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "Debug APK not found at $APK_PATH"
+            exit 1
+          fi
+          cp "$APK_PATH" "V2Failover-${{ steps.version.outputs.tag }}.apk"
+
+      - name: Extract release notes from README.md
+        if: steps.version.outputs.tag_exists != 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          python3 - <<'PY'
+          import os, re, pathlib
+
+          version = os.environ["VERSION_NAME"]
+          code = os.environ["VERSION_CODE"]
+          readme = pathlib.Path("README.md")
+          notes = ""
+          if readme.exists():
+              text = readme.read_text(encoding="utf-8")
+              pattern = rf"^###\s+`?{re.escape(version)}`?[^\n]*\n(.*?)(?=^###\s|\Z)"
+              m = re.search(pattern, text, flags=re.MULTILINE | re.DOTALL)
+              if m:
+                  notes = m.group(1).strip()
+          if not notes:
+              notes = f"Автоматический релиз V2Failover v{version} (versionCode = {code})."
+          pathlib.Path("release_notes.md").write_text(notes + "\n", encoding="utf-8")
+          PY
+
+      - name: Create or update GitHub Release
+        if: steps.version.outputs.tag_exists != 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          APK_FILE: V2Failover-${{ steps.version.outputs.tag }}.apk
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" --clobber
+            gh release edit "$TAG" \
+              --title "V2Failover ${TAG} (build ${VERSION_CODE})" \
+              --notes-file release_notes.md
+          else
+            gh release create "$TAG" "$APK_FILE" \
+              --title "V2Failover ${TAG} (build ${VERSION_CODE})" \
+              --notes-file release_notes.md \
+              --target "${{ github.sha }}"
+          fi

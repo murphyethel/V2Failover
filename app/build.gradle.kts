@@ -16,8 +16,11 @@ android {
     applicationId = "com.aistudio.v2failover.kxrqmt"
     minSdk = 24
     targetSdk = 37
-    versionCode = 2
-    versionName = "1.1.0"
+    versionCode = 3
+    versionName = "1.2.0"
+
+    val githubReleasesUrl = (System.getenv("GITHUB_RELEASES_URL") ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "GITHUB_RELEASES_URL", "\"$githubReleasesUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,6 +88,7 @@ import com.example.ui.components.formatTimeShort
 import com.example.ui.theme.JetBrainsMonoFamily
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MonitorScreen(
     state: MainUiState,
@@ -100,6 +105,7 @@ fun MonitorScreen(
     onOpenSplitTunnel: () -> Unit,
     onSelectServer: (CustomServerEntity) -> Unit,
     onInspectPatch: (CustomServerEntity) -> Unit,
+    onToggleFavorite: (CustomServerEntity) -> Unit = {},
     onRefreshExitInfo: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -151,17 +157,37 @@ fun MonitorScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = if (active != null) {
-                        active.remarks
-                    } else {
-                        stringResource(R.string.monitor_title)
-                    },
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (active != null) {
+                            active.remarks
+                        } else {
+                            stringResource(R.string.monitor_title)
+                        },
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (active != null) {
+                        IconButton(
+                            onClick = { onToggleFavorite(active) },
+                            modifier = Modifier.testTag("monitor_hero_favorite_button")
+                        ) {
+                            Icon(
+                                imageVector = if (active.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                                contentDescription = if (active.isFavorite) "Убрать из избранного" else "В избранное",
+                                tint = if (active.isFavorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -173,9 +199,9 @@ fun MonitorScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     TechBadge(
                         text = runtime.effectiveProxyTarget,
@@ -188,6 +214,13 @@ fun MonitorScreen(
                         )
                         if (active.hasFragment) {
                             TechBadge(text = "FRAGMENT", color = MaterialTheme.colorScheme.tertiary)
+                        }
+                        adStatusPill(active.lastAdStatus, active.lastGoogleCountry)?.let { (label, tone) ->
+                            StatusPill(
+                                label = label,
+                                tone = tone,
+                                showDot = false
+                            )
                         }
                     }
                 }
@@ -599,14 +632,30 @@ fun MonitorScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            active.countryCode?.let { cc ->
-                                TechBadge(
-                                    text = "${active.countryFlag.orEmpty()} $cc".trim(),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                active.countryCode?.let { cc ->
+                                    TechBadge(
+                                        text = "${active.countryFlag.orEmpty()} $cc".trim(),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onToggleFavorite(active) },
+                                    modifier = Modifier.testTag("monitor_active_favorite_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (active.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                                        contentDescription = if (active.isFavorite) "Убрать из избранного" else "В избранное",
+                                        tint = if (active.isFavorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = active.remarks,
                             style = MaterialTheme.typography.titleLarge,
@@ -622,6 +671,29 @@ fun MonitorScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val activeAdPill = adStatusPill(active.lastAdStatus, active.lastGoogleCountry)
+                        if (activeAdPill != null || active.isFavorite) {
+                            FlowRow(
+                                modifier = Modifier.padding(top = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (active.isFavorite) {
+                                    StatusPill(
+                                        label = "Избранное",
+                                        tone = StatusTone.WARN,
+                                        showDot = false
+                                    )
+                                }
+                                activeAdPill?.let { (label, tone) ->
+                                    StatusPill(
+                                        label = label,
+                                        tone = tone,
+                                        showDot = false
+                                    )
+                                }
+                            }
+                        }
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
@@ -713,7 +785,8 @@ fun MonitorScreen(
                             server = candidate,
                             tierLabel = "ПРИОРИТЕТ 1",
                             tierTone = StatusTone.OK,
-                            onSelect = { onSelectServer(candidate) }
+                            onSelect = { onSelectServer(candidate) },
+                            onToggleFavorite = { onToggleFavorite(candidate) }
                         )
                     }
                 }
@@ -732,7 +805,8 @@ fun MonitorScreen(
                             server = candidate,
                             tierLabel = "РЕЗЕРВ 2",
                             tierTone = StatusTone.INFO,
-                            onSelect = { onSelectServer(candidate) }
+                            onSelect = { onSelectServer(candidate) },
+                            onToggleFavorite = { onToggleFavorite(candidate) }
                         )
                     }
                 }
@@ -751,7 +825,8 @@ fun MonitorScreen(
                             server = candidate,
                             tierLabel = formatRemainingMinutes(candidate.bannedUntilMs),
                             tierTone = StatusTone.WARN,
-                            onSelect = { onSelectServer(candidate) }
+                            onSelect = { onSelectServer(candidate) },
+                            onToggleFavorite = { onToggleFavorite(candidate) }
                         )
                     }
                 }
@@ -1093,12 +1168,14 @@ private fun ProbeTileCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CandidateQueueRow(
     server: CustomServerEntity,
     tierLabel: String,
     tierTone: StatusTone,
-    onSelect: () -> Unit
+    onSelect: () -> Unit,
+    onToggleFavorite: () -> Unit
 ) {
     Surface(
         modifier = Modifier
@@ -1109,62 +1186,85 @@ private fun CandidateQueueRow(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 10.dp)
         ) {
             Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (!server.countryFlag.isNullOrBlank()) {
-                        Text(text = server.countryFlag, style = MaterialTheme.typography.titleMedium)
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Public,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!server.countryFlag.isNullOrBlank()) {
+                            Text(text = server.countryFlag, style = MaterialTheme.typography.titleMedium)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Public,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = server.remarks,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = buildString {
+                                append("${server.protocol.uppercase()} / ${server.network.uppercase()}")
+                                when (server.lastGeminiOk) {
+                                    true -> append(" • Gemini OK")
+                                    false -> append(" • Gemini ✗")
+                                    null -> {}
+                                }
+                                server.lastTotalLatencyMs?.let { append(" • ${it} мс") }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = server.remarks,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = buildString {
-                            append("${server.protocol.uppercase()} / ${server.network.uppercase()}")
-                            when (server.lastGeminiOk) {
-                                true -> append(" • Gemini OK")
-                                false -> append(" • Gemini ✗")
-                                null -> {}
-                            }
-                            server.lastTotalLatencyMs?.let { append(" • ${it} мс") }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.testTag("monitor_queue_favorite_${server.id}")
+                ) {
+                    Icon(
+                        imageVector = if (server.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (server.isFavorite) "Убрать из избранного" else "В избранное",
+                        tint = if (server.isFavorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            StatusPill(label = tierLabel, tone = tierTone, showDot = false)
+            FlowRow(
+                modifier = Modifier.padding(start = 46.dp, end = 10.dp, top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StatusPill(label = tierLabel, tone = tierTone, showDot = false)
+                adStatusPill(server.lastAdStatus, server.lastGoogleCountry)?.let { (label, tone) ->
+                    StatusPill(label = label, tone = tone, showDot = false)
+                }
+            }
         }
     }
 }

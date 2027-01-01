@@ -259,6 +259,7 @@ fun MainScreen(viewModel: AppViewModel) {
                                     viewModel.openPatchInspector(server)
                                     navigateTo(AppDestination.SERVERS)
                                 },
+                                onToggleFavorite = viewModel::toggleFavorite,
                                 onRefreshExitInfo = viewModel::refreshExitInfo
                             )
                         }

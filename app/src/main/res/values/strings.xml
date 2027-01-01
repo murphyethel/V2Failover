@@ -1,0 +1,69 @@
+<resources>
+    <string name="app_name">V2Failover</string>
+
+    <!-- Navigation -->
+    <string name="nav_monitor">Монитор</string>
+    <string name="nav_servers">Серверы</string>
+    <string name="nav_archive">Архив</string>
+    <string name="nav_logs">Логи</string>
+    <string name="nav_settings">Настройки</string>
+
+    <!-- Common -->
+    <string name="action_check_now">Проверить сейчас</string>
+    <string name="action_import">Импорт</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_save">Сохранить</string>
+    <string name="action_copy">Копировать</string>
+    <string name="action_share">Поделиться</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_clear">Очистить</string>
+    <string name="action_load_sample">Загрузить ваш пример JSON</string>
+
+    <!-- Monitor -->
+    <string name="monitor_title">Контроль доступности</string>
+    <string name="monitor_subtitle">YouTube-видео + Telegram DC через локальный SOCKS5</string>
+    <string name="monitor_service_running">Фоновый мониторинг активен</string>
+    <string name="monitor_service_stopped">Фоновый мониторинг остановлен</string>
+    <string name="monitor_start_service">Запустить контроль</string>
+    <string name="monitor_stop_service">Остановить контроль</string>
+    <string name="monitor_proxy_reachable">SOCKS5 доступен</string>
+    <string name="monitor_proxy_unreachable">SOCKS5 недоступен</string>
+    <string name="monitor_no_active_server">Нет активного сервера</string>
+    <string name="monitor_no_active_hint">Импортируйте Custom JSON подписку или загрузите ваш пример, чтобы построить очередь переключения.</string>
+    <string name="monitor_core_notice_title">Встроенное ядро Xray-core</string>
+    <string name="monitor_core_notice_body">В приложение встроено ядро libXray (Xray-core) — VPN работает полностью автономно с автопереключением (сначала та же страна, потом другие) и массовой проверкой серверов на YouTube, Telegram и Gemini.</string>
+    <string name="monitor_queue_title">Очередь автопереключения</string>
+    <string name="monitor_queue_same_country">Сначала та же страна</string>
+    <string name="monitor_queue_other_countries">Резерв: другие страны</string>
+    <string name="monitor_queue_empty">Добавьте другие серверы в ту же подписку для резервного переключения.</string>
+    <string name="monitor_probe_mode_socks">Через SOCKS5</string>
+    <string name="monitor_probe_mode_direct">Прямая проверка</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_name">Мониторинг доступности</string>
+    <string name="notif_channel_desc">Показывает статус проверки YouTube и Telegram и события автопереключения</string>
+    <string name="notif_title">V2Failover — контроль активен</string>
+
+    <!-- Servers -->
+    <string name="servers_title">Подписки и серверы</string>
+    <string name="servers_empty_title">Список серверов пуст</string>
+    <string name="servers_empty_body">Импортируйте подписку по URL, выберите JSON-файл с устройства или вставьте Custom Xray JSON.</string>
+    <string name="servers_tab_all">Все</string>
+    <string name="servers_tab_same">Та же страна</string>
+    <string name="servers_tab_banned">В паузе</string>
+    <string name="servers_action_make_active">Сделать активным</string>
+    <string name="servers_action_inspect_patch">Проверить патч JSON</string>
+    <string name="servers_action_unban">Снять бан</string>
+
+    <!-- Logs -->
+    <string name="logs_title">Журнал проверок</string>
+    <string name="logs_empty_title">Записей пока нет</string>
+    <string name="logs_empty_body">Запустите проверку YouTube и Telegram на вкладке «Монитор», чтобы увидеть реальные задержки, ответы InnerTube и статусы Telegram DC.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Параметры проверок</string>
+    <string name="settings_section_proxy">Локальный прокси</string>
+    <string name="settings_section_youtube">Проверка YouTube-видео</string>
+    <string name="settings_section_telegram">Проверка Telegram</string>
+    <string name="settings_section_failover">Анти-флаппинг и тайминги</string>
+</resources>

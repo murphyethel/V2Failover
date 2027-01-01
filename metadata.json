@@ -1,0 +1,6 @@
+{
+  "name": "V2Failover",
+  "description": "Мониторинг доступности YouTube-видео и Telegram для Custom Xray JSON подписок с приоритетным автопереключением по стране и экспортом модулей для форка v2rayNG.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

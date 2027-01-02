@@ -316,18 +316,26 @@ class V2FailoverVpnService : VpnService() {
                     }
 
                     if (result != null && result.allOk) {
-                        updateNotification("${active?.remarks ?: "VPN"} • YT+TG OK (${result.totalLatencyMs} мс)")
+                        val suffix = if (!settings.autoSwitchEnabled) " • зафиксирован" else ""
+                        updateNotification("${active?.remarks ?: "VPN"}$suffix • YT+TG OK (${result.totalLatencyMs} мс)")
                         delay(settings.checkIntervalSec * 1000L)
                         continue
                     }
 
                     if (result != null && !result.allOk && active != null) {
+                        val latestSettings = repo.settingsRepo.getSnapshot()
+                        if (!latestSettings.autoSwitchEnabled) {
+                            updateNotification("${active.remarks} • зафиксирован (автоперекл. выкл.)")
+                            delay(latestSettings.checkIntervalSec * 1000L)
+                            continue
+                        }
                         val fails = repo.runtime.value.consecutiveFails
-                        updateNotification("Сбой $fails/${settings.failThreshold}: ${active.remarks}")
-                        if (fails >= settings.failThreshold) {
+                        updateNotification("Сбой $fails/${latestSettings.failThreshold}: ${active.remarks}")
+                        if (fails >= latestSettings.failThreshold) {
                             updateNotification("Ищу рабочий сервер (сначала та же страна)…")
                             val switchedOrRestored = tunnelMutex.withLock {
                                 if (shuttingDown || repo.runtime.value.isBatchScanning || repo.runtime.value.checkingServerId != null) return@withLock true
+                                if (!repo.settingsRepo.getSnapshot().autoSwitchEnabled) return@withLock true
                                 standbyJob?.cancel()
                                 standbyJob = null
                                 archiveJob?.cancel()

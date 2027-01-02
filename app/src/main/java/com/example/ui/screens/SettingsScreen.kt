@@ -142,6 +142,7 @@ fun SettingsScreen(
     var standbyInterval by remember(settings.standbyProbeIntervalSec) { mutableStateOf(settings.standbyProbeIntervalSec.toString()) }
     var retryDelay by remember(settings.retryDelaySec) { mutableStateOf(settings.retryDelaySec.toString()) }
     var failThreshold by remember(settings.failThreshold) { mutableStateOf(settings.failThreshold.toString()) }
+    var autoSwitchEnabled by remember(settings.autoSwitchEnabled) { mutableStateOf(settings.autoSwitchEnabled) }
     var cooldown by remember(settings.switchCooldownSec) { mutableStateOf(settings.switchCooldownSec.toString()) }
     var banTtl by remember(settings.banTtlMinutes) { mutableStateOf(settings.banTtlMinutes.toString()) }
     var maxParallel by remember(settings.maxParallelProbes) { mutableStateOf(settings.maxParallelProbes.toString()) }
@@ -474,6 +475,14 @@ fun SettingsScreen(
         item {
             SettingsCard(title = stringResource(R.string.settings_section_failover)) {
                 SwitchRow(
+                    title = "Автопереключение серверов",
+                    subtitle = "Выключите, чтобы зафиксировать текущий сервер (удобно для Torrent, белых списков и т. п.). Переключатель также есть на главном экране.",
+                    checked = autoSwitchEnabled,
+                    onCheckedChange = { autoSwitchEnabled = it },
+                    switchTestTag = "settings_autoswitch_toggle"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SwitchRow(
                     title = "Облегчать RU-списки в тестовом JSON",
                     subtitle = "Вырезает 77.88.8.8 и pro1-ru-direct-v1 только в копии для пробы",
                     checked = slimRu,
@@ -552,6 +561,7 @@ fun SettingsScreen(
                             standbyProbeIntervalSec = standbyInterval.toIntOrNull() ?: current.standbyProbeIntervalSec,
                             retryDelaySec = retryDelay.toIntOrNull() ?: current.retryDelaySec,
                             failThreshold = failThreshold.toIntOrNull() ?: current.failThreshold,
+                            autoSwitchEnabled = autoSwitchEnabled,
                             switchCooldownSec = cooldown.toIntOrNull() ?: current.switchCooldownSec,
                             banTtlMinutes = banTtl.toIntOrNull() ?: current.banTtlMinutes,
                             maxParallelProbes = maxParallel.toIntOrNull() ?: current.maxParallelProbes,

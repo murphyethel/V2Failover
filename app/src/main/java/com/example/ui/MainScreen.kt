@@ -249,6 +249,7 @@ fun MainScreen(viewModel: AppViewModel) {
                                 onStopScan = viewModel::stopScan,
                                 onSelectBestGemini = { viewModel.selectBestGeminiServer(context) },
                                 onToggleRequireGemini = viewModel::toggleRequireGemini,
+                                onToggleAutoSwitch = viewModel::toggleAutoSwitch,
                                 onToggleVpn = handleToggleVpn,
                                 onToggleService = handleToggleService,
                                 onLoadSample = viewModel::loadUserSample,

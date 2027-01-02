@@ -368,37 +368,41 @@ class FailoverRepository(
                 "Сбой ($fails/${settings.failThreshold}): ${result.summaryReason.ifBlank { "нет ответа" }}"
             }
 
-            // If threshold reached in automated monitoring mode, apply ban & recommend/advance next candidate
+            // If threshold reached in automated monitoring mode, apply ban & recommend/advance next candidate (unless locked)
             if (!result.allOk && active != null && fails >= settings.failThreshold) {
-                val cooldownMs = settings.switchCooldownSec * 1000L
-                val canSwitch = now - _runtime.value.lastSwitchAtMs >= cooldownMs
-                if (canSwitch && triggerSource == "auto") {
-                    val banUntil = now + settings.banTtlMinutes * 60_000L
-                    serverDao.updateBanUntil(active.id, banUntil)
-                    val allServers = serverDao.getAllOnce()
-                    val queue = FailoverEngine.buildQueue(active, allServers, now, settings.requireGemini)
-                    val candidate = queue.nextRecommended
-                    if (candidate != null) {
-                        val scopeNote = if (candidate.countryCode != null && candidate.countryCode == active.countryCode) {
-                            "та же страна ${candidate.countryCode}"
-                        } else {
-                            "резерв ${candidate.countryCode ?: "другая страна"}"
-                        }
-                        headline = "Рекомендован переход: ${candidate.remarks} ($scopeNote)"
-                        _runtime.update { it.copy(lastSwitchAtMs = now, consecutiveFails = 0) }
-                        logDao.insert(
-                            ProbeLogEntity(
-                                eventType = "SWITCH",
-                                serverRemarks = "${active.remarks} → ${candidate.remarks}",
-                                youtubeOk = null,
-                                telegramOk = null,
-                                geminiOk = candidate.lastGeminiOk,
-                                totalLatencyMs = null,
-                                details = "Причина: ${result.summaryReason}. Приоритет: $scopeNote. Для автоматического перезапуска туннеля используйте встроенный VPN (Xray-core)."
+                if (!settings.autoSwitchEnabled) {
+                    headline = "Сервер зафиксирован (автоперекл. выкл.): ${result.summaryReason.ifBlank { "нет ответа" }}"
+                } else {
+                    val cooldownMs = settings.switchCooldownSec * 1000L
+                    val canSwitch = now - _runtime.value.lastSwitchAtMs >= cooldownMs
+                    if (canSwitch && triggerSource == "auto") {
+                        val banUntil = now + settings.banTtlMinutes * 60_000L
+                        serverDao.updateBanUntil(active.id, banUntil)
+                        val allServers = serverDao.getAllOnce()
+                        val queue = FailoverEngine.buildQueue(active, allServers, now, settings.requireGemini)
+                        val candidate = queue.nextRecommended
+                        if (candidate != null) {
+                            val scopeNote = if (candidate.countryCode != null && candidate.countryCode == active.countryCode) {
+                                "та же страна ${candidate.countryCode}"
+                            } else {
+                                "резерв ${candidate.countryCode ?: "другая страна"}"
+                            }
+                            headline = "Рекомендован переход: ${candidate.remarks} ($scopeNote)"
+                            _runtime.update { it.copy(lastSwitchAtMs = now, consecutiveFails = 0) }
+                            logDao.insert(
+                                ProbeLogEntity(
+                                    eventType = "SWITCH",
+                                    serverRemarks = "${active.remarks} → ${candidate.remarks}",
+                                    youtubeOk = null,
+                                    telegramOk = null,
+                                    geminiOk = candidate.lastGeminiOk,
+                                    totalLatencyMs = null,
+                                    details = "Причина: ${result.summaryReason}. Приоритет: $scopeNote. Для автоматического перезапуска туннеля используйте встроенный VPN (Xray-core)."
+                                )
                             )
-                        )
-                    } else {
-                        headline = "Нет резервных серверов вне паузы"
+                        } else {
+                            headline = "Нет резервных серверов вне паузы"
+                        }
                     }
                 }
             }
@@ -409,7 +413,7 @@ class FailoverRepository(
                     hasDeviceInternet = true,
                     proxyPortReachable = portOk,
                     effectiveProxyTarget = if (settings.useSocksProxy) "$host:$port" else "Прямое соединение",
-                    consecutiveFails = if (!result.allOk && triggerSource == "auto" && fails >= settings.failThreshold) 0 else fails,
+                    consecutiveFails = if (!result.allOk && settings.autoSwitchEnabled && triggerSource == "auto" && fails >= settings.failThreshold) 0 else fails,
                     lastProbeResult = result,
                     statusHeadline = headline
                 )
@@ -979,6 +983,7 @@ class FailoverRepository(
     ): CustomServerEntity? {
         val now = System.currentTimeMillis()
         val settings = settingsRepo.getSnapshot()
+        if (!settings.autoSwitchEnabled) return null
         serverDao.updateBanUntil(active.id, now + settings.banTtlMinutes * 60_000L)
 
         val all = serverDao.getAllOnce()
@@ -1590,6 +1595,10 @@ class FailoverRepository(
             )
         )
         refreshNetworkHealth()
+    }
+
+    fun resetConsecutiveFails() {
+        _runtime.update { it.copy(consecutiveFails = 0) }
     }
 
     suspend fun toggleFavorite(serverId: Long, isFavorite: Boolean) {

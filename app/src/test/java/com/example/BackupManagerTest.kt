@@ -67,6 +67,7 @@ class BackupManagerTest {
             standbyProbeIntervalSec = 120,
             retryDelaySec = 15,
             failThreshold = 3,
+            autoSwitchEnabled = false,
             switchCooldownSec = 90,
             banTtlMinutes = 12,
             maxParallelProbes = 3,

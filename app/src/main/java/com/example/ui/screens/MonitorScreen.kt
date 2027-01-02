@@ -22,12 +22,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
@@ -68,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,6 +102,7 @@ fun MonitorScreen(
     onStopScan: () -> Unit,
     onSelectBestGemini: () -> Unit,
     onToggleRequireGemini: (Boolean) -> Unit,
+    onToggleAutoSwitch: (Boolean) -> Unit = {},
     onToggleVpn: () -> Unit,
     onToggleService: () -> Unit,
     onLoadSample: () -> Unit,
@@ -214,6 +219,14 @@ fun MonitorScreen(
                         )
                         if (active.hasFragment) {
                             TechBadge(text = "FRAGMENT", color = MaterialTheme.colorScheme.tertiary)
+                        }
+                        if (!state.settings.autoSwitchEnabled) {
+                            StatusPill(
+                                label = "ЗАФИКСИРОВАН",
+                                tone = StatusTone.WARN,
+                                showDot = false,
+                                modifier = Modifier.testTag("monitor_locked_badge")
+                            )
                         }
                         adStatusPill(active.lastAdStatus, active.lastGoogleCountry)?.let { (label, tone) ->
                             StatusPill(
@@ -394,7 +407,13 @@ fun MonitorScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+                AutoSwitchLockBar(
+                    autoSwitchEnabled = state.settings.autoSwitchEnabled,
+                    onToggle = onToggleAutoSwitch
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
                 val splitLabel = when (state.settings.splitTunnelMode) {
                     com.example.data.prefs.SplitTunnelMode.ALL -> "Приложения: все через VPN"
                     com.example.data.prefs.SplitTunnelMode.BYPASS_SELECTED ->
@@ -1403,6 +1422,99 @@ private fun formatSessionDuration(elapsedMs: Long): String {
         "%d:%02d:%02d".format(h, m, s)
     } else {
         "%02d:%02d".format(m, s)
+    }
+}
+
+@Composable
+private fun AutoSwitchLockBar(
+    autoSwitchEnabled: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    val isLocked = !autoSwitchEnabled
+    val containerColor = if (isLocked) {
+        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
+    }
+    val borderColor = if (isLocked) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    val accent = if (isLocked) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .toggleable(
+                value = autoSwitchEnabled,
+                role = Role.Switch,
+                onValueChange = onToggle
+            )
+            .testTag("monitor_autoswitch_toggle"),
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(width = if (isLocked) 1.5.dp else 1.dp, color = borderColor)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isLocked) Icons.Rounded.Lock else Icons.Outlined.LockOpen,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isLocked) "Сервер зафиксирован" else "Автопереключение включено",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (isLocked) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (isLocked) {
+                        "Автопереключение выкл. (Torrent, белые списки)"
+                    } else {
+                        "Нажмите, чтобы закрепить этот сервер"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isLocked) {
+                        MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Switch(
+                checked = autoSwitchEnabled,
+                onCheckedChange = null
+            )
+        }
     }
 }
 

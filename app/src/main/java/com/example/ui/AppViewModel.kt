@@ -266,6 +266,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleAutoSwitch(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.settingsRepo.update { it.copy(autoSwitchEnabled = enabled) }
+            repo.resetConsecutiveFails()
+            val activeName = uiState.value.activeServer?.remarks
+            overlay.value = overlay.value.copy(
+                snackbarMessage = if (enabled) {
+                    "Автопереключение включено"
+                } else if (!activeName.isNullOrBlank()) {
+                    "Сервер зафиксирован: $activeName (автопереключение выключено)"
+                } else {
+                    "Автопереключение выключено"
+                }
+            )
+        }
+    }
+
     fun saveSplitTunnel(
         mode: com.example.data.prefs.SplitTunnelMode,
         packages: Set<String>,

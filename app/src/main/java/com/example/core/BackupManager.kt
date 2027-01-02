@@ -149,6 +149,7 @@ object BackupManager {
         put("standbyProbeIntervalSec", s.standbyProbeIntervalSec)
         put("retryDelaySec", s.retryDelaySec)
         put("failThreshold", s.failThreshold)
+        put("autoSwitchEnabled", s.autoSwitchEnabled)
         put("switchCooldownSec", s.switchCooldownSec)
         put("banTtlMinutes", s.banTtlMinutes)
         put("maxParallelProbes", s.maxParallelProbes)
@@ -192,6 +193,7 @@ object BackupManager {
             standbyProbeIntervalSec = o.optInt("standbyProbeIntervalSec", d.standbyProbeIntervalSec),
             retryDelaySec = o.optInt("retryDelaySec", d.retryDelaySec),
             failThreshold = o.optInt("failThreshold", d.failThreshold),
+            autoSwitchEnabled = o.optBoolean("autoSwitchEnabled", d.autoSwitchEnabled),
             switchCooldownSec = o.optInt("switchCooldownSec", d.switchCooldownSec),
             banTtlMinutes = o.optInt("banTtlMinutes", d.banTtlMinutes),
             maxParallelProbes = o.optInt("maxParallelProbes", d.maxParallelProbes),

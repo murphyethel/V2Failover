@@ -41,6 +41,7 @@ data class AppSettings(
     val standbyProbeIntervalSec: Int = 90,
     val retryDelaySec: Int = 10,
     val failThreshold: Int = 2,
+    val autoSwitchEnabled: Boolean = true,
     val switchCooldownSec: Int = 60,
     val banTtlMinutes: Int = 8,
     val maxParallelProbes: Int = 2,
@@ -87,6 +88,7 @@ class AppSettingsRepository(private val context: Context) {
         val STANDBY_PROBE_INTERVAL = intPreferencesKey("standby_probe_interval_sec")
         val RETRY_DELAY = intPreferencesKey("retry_delay_sec")
         val FAIL_THRESHOLD = intPreferencesKey("fail_threshold")
+        val AUTO_SWITCH_ENABLED = booleanPreferencesKey("auto_switch_enabled")
         val COOLDOWN = intPreferencesKey("cooldown_sec")
         val BAN_TTL = intPreferencesKey("ban_ttl_min")
         val MAX_PARALLEL = intPreferencesKey("max_parallel")
@@ -123,6 +125,7 @@ class AppSettingsRepository(private val context: Context) {
             standbyProbeIntervalSec = prefs[Keys.STANDBY_PROBE_INTERVAL] ?: 90,
             retryDelaySec = prefs[Keys.RETRY_DELAY] ?: 10,
             failThreshold = prefs[Keys.FAIL_THRESHOLD] ?: 2,
+            autoSwitchEnabled = prefs[Keys.AUTO_SWITCH_ENABLED] ?: true,
             switchCooldownSec = prefs[Keys.COOLDOWN] ?: 60,
             banTtlMinutes = prefs[Keys.BAN_TTL] ?: 8,
             maxParallelProbes = prefs[Keys.MAX_PARALLEL] ?: 2,
@@ -163,6 +166,7 @@ class AppSettingsRepository(private val context: Context) {
             prefs[Keys.STANDBY_PROBE_INTERVAL] = next.standbyProbeIntervalSec.coerceIn(30, 600)
             prefs[Keys.RETRY_DELAY] = next.retryDelaySec.coerceIn(3, 60)
             prefs[Keys.FAIL_THRESHOLD] = next.failThreshold.coerceIn(1, 5)
+            prefs[Keys.AUTO_SWITCH_ENABLED] = next.autoSwitchEnabled
             prefs[Keys.COOLDOWN] = next.switchCooldownSec.coerceIn(15, 300)
             prefs[Keys.BAN_TTL] = next.banTtlMinutes.coerceIn(1, 60)
             prefs[Keys.MAX_PARALLEL] = next.maxParallelProbes.coerceIn(1, 3)

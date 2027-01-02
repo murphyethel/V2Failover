@@ -660,6 +660,7 @@ class V2FailoverDataAndUiTest {
             }
         }
         composeRule.waitForIdle()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("servers_check_card"))
         composeRule.onNodeWithTag("servers_scan_youtube_button").assertExists().performClick()
         composeRule.onNodeWithTag("servers_scan_telegram_button").assertExists().performClick()
         composeRule.onNodeWithTag("servers_scan_gemini_button").assertExists().performClick()
@@ -712,7 +713,9 @@ class V2FailoverDataAndUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("servers_scan_telegram_button").assertIsNotEnabled()
         composeRule.onNodeWithTag("servers_scan_gemini_button").assertIsNotEnabled()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("probe_server_button_10"))
         composeRule.onNodeWithTag("probe_server_button_10").assertIsNotEnabled()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("servers_stop_youtube_button"))
         composeRule.onNodeWithTag("servers_stop_youtube_button").assertExists().assertIsEnabled().performClick()
         assertTrue(stopped)
     }
@@ -761,6 +764,7 @@ class V2FailoverDataAndUiTest {
         composeRule.waitForIdle()
         // Filter by Favorites -> only s1 matches
         composeRule.onNodeWithTag("filter_chip_favorites").assertExists().performClick()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("servers_check_card"))
         composeRule.onNodeWithTag("scan_scope_filtered").assertExists().performClick()
         composeRule.onNodeWithTag("servers_scan_gemini_button").performClick()
         assertEquals(ProbeService.GEMINI, scannedService)

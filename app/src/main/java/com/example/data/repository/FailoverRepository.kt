@@ -1273,6 +1273,81 @@ class FailoverRepository(
         }
     }
 
+    /**
+     * Automatically refreshes URL subscriptions whose age exceeds [AppSettings.subscriptionUpdateIntervalHours]
+     * when [AppSettings.autoUpdateSubscriptionsEnabled] is enabled. Returns null if disabled or skipped.
+     */
+    suspend fun autoUpdateDueSubscriptionsIfNeeded(nowMs: Long = System.currentTimeMillis()): RefreshSubscriptionsResult? {
+        val settings = settingsRepo.getSnapshot()
+        if (!settings.autoUpdateSubscriptionsEnabled) return null
+        if (_runtime.value.isUpdatingSubscriptions ||
+            _runtime.value.isBatchScanning ||
+            _runtime.value.checkingServerId != null
+        ) {
+            return null
+        }
+        if (!probe.hasDeviceInternet(context)) return null
+
+        val intervalMs = settings.subscriptionUpdateIntervalHours.coerceIn(1, 168) * 3_600_000L
+        val dueSubs = subDao.getAllOnce().filter { sub ->
+            !sub.url.isNullOrBlank() && (nowMs - sub.lastUpdatedMs >= intervalMs)
+        }
+        if (dueSubs.isEmpty()) return null
+
+        _runtime.update {
+            it.copy(
+                isUpdatingSubscriptions = true,
+                statusHeadline = "Автообновление подписок (0/${dueSubs.size})…"
+            )
+        }
+
+        var updatedSubs = 0
+        var totalServers = 0
+        var addedCount = 0
+        var removedCount = 0
+        var archivedCount = 0
+        var restoredCount = 0
+        val errors = mutableListOf<String>()
+
+        return try {
+            dueSubs.forEachIndexed { idx, sub ->
+                _runtime.update {
+                    it.copy(statusHeadline = "Автообновление ${sub.name} (${idx + 1}/${dueSubs.size})…")
+                }
+                when (val res = importFromUrl(sub.url.orEmpty(), sub.name, targetSubId = sub.id)) {
+                    is ImportResult.Success -> {
+                        updatedSubs++
+                        totalServers += res.totalInSubscription
+                        addedCount += res.addedCount
+                        removedCount += res.removedCount
+                        archivedCount += res.archivedCount
+                        restoredCount += res.restoredFromArchiveCount
+                    }
+                    is ImportResult.Error -> {
+                        errors.add("${sub.name}: ${res.message}")
+                    }
+                }
+            }
+            val summary = when {
+                updatedSubs > 0 && errors.isEmpty() ->
+                    "Автообновление подписок: $totalServers серв. (+$addedCount, −$removedCount)"
+                updatedSubs > 0 ->
+                    "Автообновление: $updatedSubs/${dueSubs.size} подписок ($totalServers серв.)"
+                else ->
+                    "Автообновление не удалось: ${errors.firstOrNull().orEmpty()}"
+            }
+            _runtime.update { it.copy(isUpdatingSubscriptions = false, statusHeadline = summary) }
+            RefreshSubscriptionsResult(updatedSubs, totalServers, addedCount, removedCount, errors, archivedCount, restoredCount)
+        } catch (ce: CancellationException) {
+            _runtime.update { it.copy(isUpdatingSubscriptions = false) }
+            throw ce
+        } catch (e: Exception) {
+            val err = e.message ?: e.javaClass.simpleName
+            _runtime.update { it.copy(isUpdatingSubscriptions = false, statusHeadline = "Ошибка автообновления: $err") }
+            RefreshSubscriptionsResult(updatedSubs, totalServers, addedCount, removedCount, errors + err, archivedCount, restoredCount)
+        }
+    }
+
     suspend fun updateSubscription(id: Long, name: String, url: String?): Boolean {
         val cleanName = name.trim()
         if (cleanName.isBlank()) return false

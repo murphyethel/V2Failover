@@ -122,6 +122,7 @@ fun SettingsScreen(
     onDismissPendingBackup: () -> Unit = {},
     updateState: AppUpdateState = AppUpdateState.Idle,
     onCheckForUpdate: (String?) -> Unit = {},
+    onUpdateSubscriptionAutoUpdate: ((Boolean, Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var useSocks by remember(settings.useSocksProxy) { mutableStateOf(settings.useSocksProxy) }
@@ -153,6 +154,8 @@ fun SettingsScreen(
     var archiveDeleteFails by remember(settings.archiveDeleteAfterFails) { mutableStateOf(settings.archiveDeleteAfterFails.toString()) }
     var archiveProbeMode by remember(settings.archiveProbeMode) { mutableStateOf(settings.archiveProbeMode) }
     var archiveIntervalHours by remember(settings.archiveProbeIntervalHours) { mutableStateOf(settings.archiveProbeIntervalHours.toString()) }
+    var autoUpdateSubs by remember(settings.autoUpdateSubscriptionsEnabled) { mutableStateOf(settings.autoUpdateSubscriptionsEnabled) }
+    var subUpdateIntervalHours by remember(settings.subscriptionUpdateIntervalHours) { mutableStateOf(settings.subscriptionUpdateIntervalHours) }
     var githubRepoUrl by remember(settings.githubRepoUrl) { mutableStateOf(settings.githubRepoUrl) }
     var showGithubEditor by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -571,6 +574,8 @@ fun SettingsScreen(
                             archiveDeleteAfterFails = archiveDeleteFails.toIntOrNull() ?: current.archiveDeleteAfterFails,
                             archiveProbeMode = archiveProbeMode,
                             archiveProbeIntervalHours = archiveIntervalHours.toIntOrNull() ?: current.archiveProbeIntervalHours,
+                            autoUpdateSubscriptionsEnabled = autoUpdateSubs,
+                            subscriptionUpdateIntervalHours = subUpdateIntervalHours,
                             githubRepoUrl = githubRepoUrl
                         )
                     }
@@ -583,6 +588,69 @@ fun SettingsScreen(
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(stringResource(R.string.action_save))
+            }
+        }
+
+        // Subscription auto-update settings (placed below Save to keep top cards visible for quick access & tests)
+        item {
+            SettingsCard(title = "Подписки") {
+                SwitchRow(
+                    title = "Автообновление подписок",
+                    subtitle = if (autoUpdateSubs) {
+                        "Автоматически обновлять URL-подписки каждые $subUpdateIntervalHours ч при запуске и в фоне."
+                    } else {
+                        "URL-подписки обновляются только вручную."
+                    },
+                    checked = autoUpdateSubs,
+                    onCheckedChange = { enabled ->
+                        autoUpdateSubs = enabled
+                        if (onUpdateSubscriptionAutoUpdate != null) {
+                            onUpdateSubscriptionAutoUpdate(enabled, subUpdateIntervalHours)
+                        } else {
+                            onSave { current ->
+                                current.copy(
+                                    autoUpdateSubscriptionsEnabled = enabled,
+                                    subscriptionUpdateIntervalHours = subUpdateIntervalHours
+                                )
+                            }
+                        }
+                    },
+                    switchTestTag = "settings_sub_auto_update_toggle"
+                )
+                if (autoUpdateSubs) {
+                    Text(
+                        text = "Интервал автообновления",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(6, 12, 24, 48).forEach { hrs ->
+                            FilterChip(
+                                selected = subUpdateIntervalHours == hrs,
+                                onClick = {
+                                    subUpdateIntervalHours = hrs
+                                    if (onUpdateSubscriptionAutoUpdate != null) {
+                                        onUpdateSubscriptionAutoUpdate(true, hrs)
+                                    } else {
+                                        onSave { current ->
+                                            current.copy(
+                                                autoUpdateSubscriptionsEnabled = true,
+                                                subscriptionUpdateIntervalHours = hrs
+                                            )
+                                        }
+                                    }
+                                },
+                                label = { Text("${hrs}ч") },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("settings_sub_auto_update_${hrs}h")
+                            )
+                        }
+                    }
+                }
             }
         }
 

@@ -118,6 +118,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repo.refreshNetworkHealth()
+            val prevRaw = repo.getActiveServerOnce()?.rawJson
+            val res = repo.autoUpdateDueSubscriptionsIfNeeded()
+            if (res != null && res.updatedSubs > 0) {
+                val updatedRaw = repo.getActiveServerOnce()?.rawJson
+                if (uiState.value.runtime.isVpnRunning && updatedRaw != null && updatedRaw != prevRaw) {
+                    com.example.service.V2FailoverVpnService.reload(getApplication())
+                }
+            }
         }
     }
 
@@ -379,6 +387,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val updatedActive = repo.getActiveServerOnce()
                 if (updatedActive != null && updatedActive.rawJson != prevRaw) {
                     com.example.service.V2FailoverVpnService.reload(context)
+                }
+            }
+        }
+    }
+
+    fun updateSubscriptionAutoUpdate(enabled: Boolean, intervalHours: Int) {
+        val safeHours = intervalHours.coerceIn(1, 168)
+        viewModelScope.launch {
+            repo.settingsRepo.update {
+                it.copy(
+                    autoUpdateSubscriptionsEnabled = enabled,
+                    subscriptionUpdateIntervalHours = safeHours
+                )
+            }
+            overlay.value = overlay.value.copy(
+                snackbarMessage = if (enabled) {
+                    "Автообновление подписок включено (каждые $safeHours ч)"
+                } else {
+                    "Автообновление подписок выключено"
+                }
+            )
+            if (enabled) {
+                val prevRaw = repo.getActiveServerOnce()?.rawJson
+                val res = repo.autoUpdateDueSubscriptionsIfNeeded()
+                if (res != null && res.updatedSubs > 0) {
+                    val updatedRaw = repo.getActiveServerOnce()?.rawJson
+                    if (uiState.value.runtime.isVpnRunning && updatedRaw != null && updatedRaw != prevRaw) {
+                        com.example.service.V2FailoverVpnService.reload(getApplication())
+                    }
+                    overlay.value = overlay.value.copy(
+                        snackbarMessage = "Подписки автообновлены: ${res.totalServers} серв. (+${res.addedCount}, −${res.removedCount})"
+                    )
                 }
             }
         }

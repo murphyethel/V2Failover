@@ -46,11 +46,22 @@ object SubscriptionParser {
             if (streamParsed.isNotEmpty()) return streamParsed
         }
 
-        // 3. Plain-text share links (vless://, vmess://, trojan://, ss://)
+        // 3. Plain-text share links (vless://, vmess://, trojan://, ss://, hysteria2://, hy2://, wireguard://, wg://, socks://, socks5://)
         val links = parseShareLinks(t, fallbackSocksPort)
         if (links.isNotEmpty()) return links
 
-        // 4. Base64 / URL-safe Base64 / unpadded Base64 decoding
+        // 4. Clash / Mihomo YAML `proxies:` blocks
+        if (ClashYamlParser.looksLikeClashYaml(t)) {
+            val clashParsed = ClashYamlParser.parse(t, fallbackSocksPort).mapNotNull { xrayJson ->
+                runCatching {
+                    val insp = CustomConfigPatcher.inspect(xrayJson, fallbackSocksPort)
+                    ParsedServer(insp.remarks, xrayJson, CountryExtractor.parseMeta(insp.remarks), insp)
+                }.getOrNull()
+            }
+            if (clashParsed.isNotEmpty()) return clashParsed
+        }
+
+        // 5. Base64 / URL-safe Base64 / unpadded Base64 decoding
         val decoded = ShareLinkConverter.decodeBase64Flexible(t)
         if (decoded != null && decoded != t && looksPrintable(decoded)) {
             return parseRecursive(decoded, fallbackSocksPort, depth + 1)
@@ -283,13 +294,13 @@ object SubscriptionParser {
             lower.startsWith("<!doctype") || lower.startsWith("<html") || lower.contains("<body") ->
                 "По ссылке открылась HTML-страница вместо подписки (возможна защита, редирект или неверный URL)."
             probeText.contains("proxies:") && (probeText.contains("server:") || probeText.contains("port:")) ->
-                "Ответ в формате Clash/Mihomo YAML. Нужна ссылка формата v2rayNG (Xray JSON, Base64 или vless/vmess/trojan/ss)."
-            probeText.contains("hysteria2://") || probeText.contains("hy2://") || probeText.contains("tuic://") ->
-                "В ответе найдены только ссылки hysteria2/tuic — они пока не конвертируются автоматически. Используйте Custom Xray JSON или vless/vmess/trojan/ss."
+                "Обнаружен Clash/Mihomo YAML, но не удалось разобрать прокси. Проверьте, что в proxies: есть записи vless/vmess/trojan/ss/hysteria2/socks5."
+            probeText.contains("tuic://") || probeText.contains("ssr://") ->
+                "В ответе найдены только ссылки tuic/ssr — эти протоколы не поддерживаются встроенным ядром libXray 26.6.27. Используйте vless, vmess, trojan, ss, hysteria2, wireguard, socks5 или Custom JSON."
             lower.startsWith("http://") || lower.startsWith("https://") ->
                 "Вы вставили ссылку во вкладку JSON — переключитесь на вкладку «URL» или нажмите «Импортировать» ещё раз."
             else ->
-                "Не удалось распознать формат подписки (получено ${t.length} симв.). Поддерживаются Custom Xray JSON, массивы JSON, NDJSON, Base64 и ссылки vless/vmess/trojan/ss."
+                "Не удалось распознать формат подписки (получено ${t.length} симв.). Поддерживаются Custom Xray JSON, массивы JSON, NDJSON, Base64, Clash YAML и ссылки vless/vmess/trojan/ss/hysteria2/hy2/wireguard/wg/socks5."
         }
     }
 

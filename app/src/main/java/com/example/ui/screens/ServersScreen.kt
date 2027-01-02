@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,12 +36,15 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
@@ -65,6 +70,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -203,6 +209,7 @@ fun ServersScreen(
     onRefreshSubscription: (SubscriptionEntity) -> Unit = {},
     onUpdateSubscription: (SubscriptionEntity, String, String?) -> Unit = { _, _, _ -> },
     onDeleteSubscription: (SubscriptionEntity) -> Unit = {},
+    onUpdateSubscriptionAutoUpdate: (Boolean, Int) -> Unit = { _, _ -> },
     onToggleFavorite: (CustomServerEntity) -> Unit = {},
     onImportText: (String, String) -> Unit,
     onImportUrl: (String, String) -> Unit,
@@ -225,6 +232,8 @@ fun ServersScreen(
     var scanScope by remember { mutableStateOf(ScanScope.ALL) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showSubManager by remember { mutableStateOf(false) }
+    var inspectingSub by remember { mutableStateOf<SubscriptionEntity?>(null) }
+    var inspectingServer by remember { mutableStateOf<CustomServerEntity?>(null) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -316,7 +325,7 @@ fun ServersScreen(
                             state.runtime.isBatchScanning || state.runtime.checkingServerId != null ->
                                 state.runtime.statusHeadline
                             else ->
-                                "Подписок: ${state.subscriptions.size} • Custom узлов: ${state.servers.size}"
+                                "Подписок: ${state.subscriptions.size} • Узлов: ${subscriptionServers.size}"
                         }
                         Text(
                             text = subtitle,
@@ -405,251 +414,405 @@ fun ServersScreen(
                         isUpdating = state.runtime.isUpdatingSubscriptions,
                         refreshEnabled = !state.runtime.isBatchScanning && state.runtime.checkingServerId == null,
                         onManageClick = { showSubManager = true },
-                        onRefreshClick = onRefreshSubscriptions
+                        onRefreshClick = onRefreshSubscriptions,
+                        autoUpdateEnabled = state.settings.autoUpdateSubscriptionsEnabled,
+                        autoUpdateIntervalHours = state.settings.subscriptionUpdateIntervalHours,
+                        onDetailsClick = { inspectingSub = featuredSub }
                     )
                 }
             }
 
             if (state.servers.isNotEmpty()) {
+                // Card 1: Display filters & sorting (does not start network probes)
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Поиск по названию, стране, протоколу…") },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            trailingIcon = if (searchQuery.isNotEmpty()) {
-                                {
-                                    IconButton(
-                                        onClick = { searchQuery = "" },
-                                        modifier = Modifier.testTag("servers_search_clear_button")
-                                    ) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Очистить поиск")
+                    val hasAnyFilterOrSort = hasActiveFilter || sort != ServerSort.DEFAULT
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("servers_filters_card"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FilterList,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Фильтры и сортировка",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    StatusPill(
+                                        label = "Показано ${filteredServers.size} из ${subscriptionServers.size}",
+                                        tone = if (hasActiveFilter) StatusTone.INFO else StatusTone.NEUTRAL,
+                                        showDot = false
+                                    )
+                                    if (hasAnyFilterOrSort) {
+                                        TextButton(
+                                            onClick = {
+                                                searchQuery = ""
+                                                filter = ServerFilter.ALL
+                                                selectedCountry = null
+                                                sort = ServerSort.DEFAULT
+                                                sortAscending = true
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("servers_reset_filters_button")
+                                        ) {
+                                            Text("Сбросить", maxLines = 1)
+                                        }
                                     }
                                 }
-                            } else null,
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("servers_search_input")
-                        )
-
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ServerFilter.entries.forEach { entry ->
-                                val labelText = when (entry) {
-                                    ServerFilter.FAVORITES -> "Избранное ($favoriteCount)"
-                                    ServerFilter.GEMINI_OK -> "С Gemini ($geminiOkCount)"
-                                    ServerFilter.NO_ADS -> "Без рекл. ($noAdsCount)"
-                                    else -> stringResource(entry.labelRes ?: R.string.servers_tab_all)
-                                }
-                                FilterChip(
-                                    selected = filter == entry,
-                                    onClick = { filter = entry },
-                                    leadingIcon = when (entry) {
-                                        ServerFilter.FAVORITES -> {
-                                            { Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                        }
-                                        ServerFilter.GEMINI_OK -> {
-                                            { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                        }
-                                        ServerFilter.NO_ADS -> {
-                                            { Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                        }
-                                        else -> null
-                                    },
-                                    label = { Text(labelText, maxLines = 1) },
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("filter_chip_${entry.name.lowercase()}")
-                                )
                             }
-                        }
 
-                        if (countryOptions.size >= 2) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Поиск по названию, стране, протоколу…") },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                trailingIcon = if (searchQuery.isNotEmpty()) {
+                                    {
+                                        IconButton(
+                                            onClick = { searchQuery = "" },
+                                            modifier = Modifier.testTag("servers_search_clear_button")
+                                        ) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Очистить поиск")
+                                        }
+                                    }
+                                } else null,
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("servers_search_input")
+                            )
+
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                FilterChip(
-                                    selected = selectedCountry == null,
-                                    onClick = { selectedCountry = null },
-                                    label = { Text("Все страны", maxLines = 1) },
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("country_chip_all")
-                                )
-                                countryOptions.forEach { (cc, count) ->
-                                    val flag = CountryExtractor.flagFromIso(cc)
+                                ServerFilter.entries.forEach { entry ->
+                                    val labelText = when (entry) {
+                                        ServerFilter.FAVORITES -> "Избранное ($favoriteCount)"
+                                        ServerFilter.GEMINI_OK -> "С Gemini ($geminiOkCount)"
+                                        ServerFilter.NO_ADS -> "Без рекл. ($noAdsCount)"
+                                        else -> stringResource(entry.labelRes ?: R.string.servers_tab_all)
+                                    }
                                     FilterChip(
-                                        selected = selectedCountry == cc,
-                                        onClick = { selectedCountry = if (selectedCountry == cc) null else cc },
-                                        label = { Text("$flag $cc ($count)", maxLines = 1) },
+                                        selected = filter == entry,
+                                        onClick = { filter = entry },
+                                        leadingIcon = when (entry) {
+                                            ServerFilter.FAVORITES -> {
+                                                { Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                            }
+                                            ServerFilter.GEMINI_OK -> {
+                                                { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                            }
+                                            ServerFilter.NO_ADS -> {
+                                                { Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                            }
+                                            else -> null
+                                        },
+                                        label = { Text(labelText, maxLines = 1) },
                                         modifier = Modifier
                                             .height(48.dp)
-                                            .testTag("country_chip_${cc.lowercase()}")
+                                            .testTag("filter_chip_${entry.name.lowercase()}")
+                                    )
+                                }
+                            }
+
+                            if (countryOptions.size >= 2) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = selectedCountry == null,
+                                        onClick = { selectedCountry = null },
+                                        label = { Text("Все страны", maxLines = 1) },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("country_chip_all")
+                                    )
+                                    countryOptions.forEach { (cc, count) ->
+                                        val flag = CountryExtractor.flagFromIso(cc)
+                                        FilterChip(
+                                            selected = selectedCountry == cc,
+                                            onClick = { selectedCountry = if (selectedCountry == cc) null else cc },
+                                            label = { Text("$flag $cc ($count)", maxLines = 1) },
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("country_chip_${cc.lowercase()}")
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = "Сортировка по пингу",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Сортировка:",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                ServerSort.entries.forEach { entry ->
+                                    val selected = sort == entry
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            if (entry == ServerSort.DEFAULT) {
+                                                sort = ServerSort.DEFAULT
+                                                sortAscending = true
+                                            } else if (sort == entry) {
+                                                sortAscending = !sortAscending
+                                            } else {
+                                                sort = entry
+                                                sortAscending = true
+                                            }
+                                        },
+                                        trailingIcon = if (selected && entry != ServerSort.DEFAULT) {
+                                            {
+                                                Icon(
+                                                    imageVector = if (sortAscending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
+                                                    contentDescription = if (sortAscending) "По возрастанию" else "По убыванию",
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        } else null,
+                                        label = { Text(entry.label, maxLines = 1) },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("sort_chip_${entry.name.lowercase()}")
                                     )
                                 }
                             }
                         }
+                    }
+                }
 
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                // Card 2: Network probe actions (visually distinct from view filters)
+                item {
+                    val targetLabel = when (effectiveScope) {
+                        ScanScope.ALL -> "Цель: все (${subscriptionServers.size})"
+                        ScanScope.FILTERED -> "Цель: фильтр (${filteredServers.size})"
+                        ScanScope.UNTESTED -> "Цель: непровер. (${untestedServers.size})"
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("servers_check_card"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (state.runtime.isBatchScanning) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Sort,
-                                contentDescription = "Сортировка по пингу",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            ServerSort.entries.forEach { entry ->
-                                val selected = sort == entry
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        if (entry == ServerSort.DEFAULT) {
-                                            sort = ServerSort.DEFAULT
-                                            sortAscending = true
-                                        } else if (sort == entry) {
-                                            sortAscending = !sortAscending
-                                        } else {
-                                            sort = entry
-                                            sortAscending = true
-                                        }
-                                    },
-                                    trailingIcon = if (selected && entry != ServerSort.DEFAULT) {
-                                        {
-                                            Icon(
-                                                imageVector = if (sortAscending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
-                                                contentDescription = if (sortAscending) "По возрастанию" else "По убыванию",
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    } else null,
-                                    label = { Text(entry.label, maxLines = 1) },
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("sort_chip_${entry.name.lowercase()}")
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Область проверки:",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            FilterChip(
-                                selected = effectiveScope == ScanScope.ALL,
-                                onClick = { scanScope = ScanScope.ALL },
-                                label = { Text("Все (${state.servers.size})", maxLines = 1) },
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("scan_scope_all")
-                            )
-                            if (hasActiveFilter) {
-                                FilterChip(
-                                    selected = effectiveScope == ScanScope.FILTERED,
-                                    onClick = { scanScope = ScanScope.FILTERED },
-                                    label = { Text("Фильтр (${filteredServers.size})", maxLines = 1) },
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("scan_scope_filtered")
-                                )
-                            }
-                            if (untestedServers.isNotEmpty()) {
-                                FilterChip(
-                                    selected = effectiveScope == ScanScope.UNTESTED,
-                                    onClick = { scanScope = ScanScope.UNTESTED },
-                                    label = { Text("Непроверенные (${untestedServers.size})", maxLines = 1) },
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("scan_scope_untested")
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                Triple(ProbeService.YOUTUBE, Icons.Outlined.VideoLibrary, "servers_scan_youtube_button"),
-                                Triple(ProbeService.TELEGRAM, Icons.AutoMirrored.Outlined.Send, "servers_scan_telegram_button"),
-                                Triple(ProbeService.GEMINI, Icons.Rounded.AutoAwesome, "servers_scan_gemini_button")
-                            ).forEach { (svc, icon, tag) ->
-                                val isScanningThis = state.runtime.isBatchScanning && state.runtime.activeScanService == svc
-                                val isBusyOther = state.runtime.isProbing ||
-                                    state.runtime.checkingServerId != null ||
-                                    (state.runtime.isBatchScanning && !isScanningThis) ||
-                                    (scanTargets != null && scanTargets.isEmpty())
-                                OutlinedButton(
-                                    onClick = { if (isScanningThis) onStopScan() else onScanService(svc, scanTargets) },
-                                    enabled = isScanningThis || !isBusyOther,
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag(if (isScanningThis) "servers_stop_${svc.name.lowercase()}_button" else tag),
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    colors = if (isScanningThis) {
-                                        ButtonDefaults.outlinedButtonColors(
-                                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                                            contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                    } else {
-                                        ButtonDefaults.outlinedButtonColors()
-                                    }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
-                                        imageVector = if (isScanningThis) Icons.Outlined.Stop else icon,
+                                        imageVector = Icons.Outlined.Speed,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Проверка серверов",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                StatusPill(
+                                    label = targetLabel,
+                                    tone = if (state.runtime.isBatchScanning) StatusTone.OK else StatusTone.INFO,
+                                    showDot = state.runtime.isBatchScanning
+                                )
+                            }
+
+                            if (state.runtime.isBatchScanning) {
+                                val total = state.runtime.batchTotalCount
+                                val checked = state.runtime.batchCheckedCount
+                                if (total > 0) {
+                                    LinearProgressIndicator(
+                                        progress = { (checked.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(50))
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(50))
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Какие проверять:",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FilterChip(
+                                    selected = effectiveScope == ScanScope.ALL,
+                                    onClick = { scanScope = ScanScope.ALL },
+                                    label = { Text("Все (${subscriptionServers.size})", maxLines = 1) },
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("scan_scope_all")
+                                )
+                                if (hasActiveFilter) {
+                                    FilterChip(
+                                        selected = effectiveScope == ScanScope.FILTERED,
+                                        onClick = { scanScope = ScanScope.FILTERED },
+                                        label = { Text("Фильтр (${filteredServers.size})", maxLines = 1) },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("scan_scope_filtered")
+                                    )
+                                }
+                                if (untestedServers.isNotEmpty()) {
+                                    FilterChip(
+                                        selected = effectiveScope == ScanScope.UNTESTED,
+                                        onClick = { scanScope = ScanScope.UNTESTED },
+                                        label = { Text("Непроверенные (${untestedServers.size})", maxLines = 1) },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("scan_scope_untested")
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(
+                                    Triple(ProbeService.YOUTUBE, Icons.Outlined.VideoLibrary, "servers_scan_youtube_button"),
+                                    Triple(ProbeService.TELEGRAM, Icons.AutoMirrored.Outlined.Send, "servers_scan_telegram_button"),
+                                    Triple(ProbeService.GEMINI, Icons.Rounded.AutoAwesome, "servers_scan_gemini_button")
+                                ).forEach { (svc, icon, tag) ->
+                                    val isScanningThis = state.runtime.isBatchScanning && state.runtime.activeScanService == svc
+                                    val isBusyOther = state.runtime.isProbing ||
+                                        state.runtime.checkingServerId != null ||
+                                        (state.runtime.isBatchScanning && !isScanningThis) ||
+                                        (scanTargets != null && scanTargets.isEmpty())
+                                    OutlinedButton(
+                                        onClick = { if (isScanningThis) onStopScan() else onScanService(svc, scanTargets) },
+                                        enabled = isScanningThis || !isBusyOther,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag(if (isScanningThis) "servers_stop_${svc.name.lowercase()}_button" else tag),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        colors = if (isScanningThis) {
+                                            ButtonDefaults.outlinedButtonColors(
+                                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                        } else {
+                                            ButtonDefaults.outlinedButtonColors()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isScanningThis) Icons.Outlined.Stop else icon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isScanningThis) "Стоп ${svc.label}" else svc.label,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (geminiOkCount > 0) {
+                                FilledTonalButton(
+                                    onClick = onSelectBestGemini,
+                                    enabled = !state.runtime.isBatchScanning &&
+                                        !state.runtime.isProbing &&
+                                        state.runtime.checkingServerId == null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("servers_select_gemini_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (isScanningThis) "Стоп ${svc.label}" else svc.label,
-                                        maxLines = 1
+                                        text = "Выбрать лучший с Gemini ($geminiOkCount)",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
-                        }
-
-                        if (geminiOkCount > 0) {
-                            FilledTonalButton(
-                                onClick = onSelectBestGemini,
-                                enabled = !state.runtime.isBatchScanning &&
-                                    !state.runtime.isProbing &&
-                                    state.runtime.checkingServerId == null,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("servers_select_gemini_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Выбрать лучший с Gemini ($geminiOkCount)",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -720,6 +883,7 @@ fun ServersScreen(
                         onSetActive = { onSetActive(server) },
                         onProbe = { if (isCheckingThis) onStopScan() else onProbeServer(server) },
                         onToggleFavorite = { onToggleFavorite(server) },
+                        onInspectDetails = { inspectingServer = server },
                         onInspectPatch = { onInspectPatch(server) },
                         onUnban = { onUnban(server) },
                         onDelete = { onDelete(server) }
@@ -775,10 +939,58 @@ fun ServersScreen(
                 servers = state.servers,
                 isUpdating = state.runtime.isUpdatingSubscriptions,
                 isBusyScanning = state.runtime.isBatchScanning || state.runtime.checkingServerId != null,
+                autoUpdateEnabled = state.settings.autoUpdateSubscriptionsEnabled,
+                autoUpdateIntervalHours = state.settings.subscriptionUpdateIntervalHours,
+                onUpdateAutoUpdate = onUpdateSubscriptionAutoUpdate,
+                onInspectSubscription = { inspectingSub = it },
                 onRefreshOne = onRefreshSubscription,
                 onUpdate = onUpdateSubscription,
                 onDelete = onDeleteSubscription,
                 onClose = { showSubManager = false }
+            )
+        }
+    }
+
+    inspectingSub?.let { sub ->
+        val freshSub = state.subscriptions.firstOrNull { it.id == sub.id } ?: sub
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { inspectingSub = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            SubscriptionDetailsSheet(
+                subscription = freshSub,
+                allServers = state.servers,
+                settings = state.settings,
+                isUpdating = state.runtime.isUpdatingSubscriptions,
+                isBusyScanning = state.runtime.isBatchScanning || state.runtime.checkingServerId != null,
+                onRefresh = { onRefreshSubscription(freshSub) },
+                onEdit = {
+                    inspectingSub = null
+                    showSubManager = true
+                },
+                onCopyMessage = onShowMessage,
+                onClose = { inspectingSub = null }
+            )
+        }
+    }
+
+    inspectingServer?.let { srv ->
+        val freshSrv = state.servers.firstOrNull { it.id == srv.id } ?: srv
+        val subName = state.subscriptions.firstOrNull { it.id == freshSrv.subscriptionId }?.name
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { inspectingServer = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            ServerDetailsSheet(
+                server = freshSrv,
+                subscriptionName = subName,
+                onInspectPatch = { onInspectPatch(freshSrv) },
+                onCopyMessage = onShowMessage,
+                onClose = { inspectingServer = null }
             )
         }
     }
@@ -815,6 +1027,7 @@ private fun ServerCard(
     onSetActive: () -> Unit,
     onProbe: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onInspectDetails: () -> Unit,
     onInspectPatch: () -> Unit,
     onUnban: () -> Unit,
     onDelete: () -> Unit
@@ -840,34 +1053,45 @@ private fun ServerCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = server.countryFlag ?: "🌐",
-                    style = MaterialTheme.typography.titleLarge
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onInspectDetails)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag("server_header_${server.id}"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = server.remarks,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = server.countryFlag ?: "🌐",
+                        style = MaterialTheme.typography.titleLarge
                     )
-                    val meta = buildString {
-                        append(server.protocol.uppercase())
-                        append(" · ")
-                        append(server.network)
-                        append(" · :")
-                        append(server.socksPort)
-                        if (isBanned) append(" · ПАУЗА ${formatRemainingMinutes(server.bannedUntilMs)}")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = server.remarks,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val meta = buildString {
+                            append(server.protocol.uppercase())
+                            append(" · ")
+                            append(server.network)
+                            append(" · :")
+                            append(server.socksPort)
+                            if (isBanned) append(" · ПАУЗА ${formatRemainingMinutes(server.bannedUntilMs)}")
+                        }
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isBanned) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isBanned) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
                 IconButton(
                     onClick = onToggleFavorite,
@@ -896,6 +1120,15 @@ private fun ServerCard(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("Настройки сервера") },
+                            leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onInspectDetails()
+                            },
+                            modifier = Modifier.testTag("menu_details_${server.id}")
+                        )
                         DropdownMenuItem(
                             text = { Text("Патч JSON") },
                             leadingIcon = { Icon(Icons.Outlined.Code, contentDescription = null) },
@@ -1115,7 +1348,7 @@ private fun ImportSubscriptionDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
             Text(
-                text = "Импорт Custom подписки",
+                text = "Импорт подписки или сервера",
                 style = MaterialTheme.typography.titleLarge
             )
         },
@@ -1130,7 +1363,7 @@ private fun ImportSubscriptionDialog(
                     Tab(
                         selected = tabIndex == 0,
                         onClick = { tabIndex = 0 },
-                        text = { Text("JSON") }
+                        text = { Text("Текст / JSON") }
                     )
                     Tab(
                         selected = tabIndex == 1,
@@ -1152,8 +1385,8 @@ private fun ImportSubscriptionDialog(
                     OutlinedTextField(
                         value = jsonInput,
                         onValueChange = { jsonInput = it },
-                        label = { Text("JSON / Base64 / vless:// / URL") },
-                        placeholder = { Text("Вставьте Custom JSON, ссылки vless:// или URL подписки…") },
+                        label = { Text("JSON / YAML / Base64 / ссылки / URL") },
+                        placeholder = { Text("Custom JSON, Clash YAML, ссылки vless/vmess/trojan/ss/hy2/wg/socks5…") },
                         minLines = 5,
                         maxLines = 8,
                         modifier = Modifier
@@ -1196,7 +1429,7 @@ private fun ImportSubscriptionDialog(
                             .testTag("import_url_input")
                     )
                     Text(
-                        text = "Поддерживаются Custom Xray JSON, массивы JSON, NDJSON, Base64 и ссылки vless/vmess/trojan/ss (с заголовками v2rayNG/Happ).",
+                        text = "Поддерживаются Custom Xray JSON, массивы JSON, NDJSON, Base64, Clash YAML и ссылки vless/vmess/trojan/ss/hysteria2/hy2/wireguard/wg/socks5 (с заголовками v2rayNG/Happ).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

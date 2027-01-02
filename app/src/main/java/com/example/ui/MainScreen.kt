@@ -276,6 +276,7 @@ fun MainScreen(viewModel: AppViewModel) {
                                 onRefreshSubscription = { sub -> viewModel.refreshSingleSubscription(context, sub) },
                                 onUpdateSubscription = viewModel::updateSubscription,
                                 onDeleteSubscription = { sub -> viewModel.deleteSubscription(context, sub) },
+                                onUpdateSubscriptionAutoUpdate = viewModel::updateSubscriptionAutoUpdate,
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onImportText = viewModel::importFromText,
                                 onImportUrl = viewModel::importFromUrl,
@@ -330,7 +331,8 @@ fun MainScreen(viewModel: AppViewModel) {
                                 },
                                 onDismissPendingBackup = viewModel::dismissPendingBackup,
                                 updateState = state.updateState,
-                                onCheckForUpdate = { repoUrl -> viewModel.checkForAppUpdate(repoUrl) }
+                                onCheckForUpdate = { repoUrl -> viewModel.checkForAppUpdate(repoUrl) },
+                                onUpdateSubscriptionAutoUpdate = viewModel::updateSubscriptionAutoUpdate
                             )
                         }
                     }

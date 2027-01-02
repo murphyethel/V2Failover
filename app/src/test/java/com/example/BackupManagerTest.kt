@@ -79,7 +79,9 @@ class BackupManagerTest {
             archiveProbeIntervalHours = 12,
             splitTunnelMode = SplitTunnelMode.BYPASS_SELECTED,
             splitTunnelPackages = setOf("ru.sberbankmobile", "org.telegram.messenger"),
-            githubRepoUrl = "https://github.com/murphyethel/V2Failover"
+            githubRepoUrl = "https://github.com/murphyethel/V2Failover",
+            autoUpdateSubscriptionsEnabled = true,
+            subscriptionUpdateIntervalHours = 24
         )
         val sub = SubscriptionEntity(
             id = 42L,

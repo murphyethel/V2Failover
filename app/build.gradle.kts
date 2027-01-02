@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.v2failover.kxrqmt"
     minSdk = 24
     targetSdk = 37
-    versionCode = 8
-    versionName = "1.5.1"
+    versionCode = 9
+    versionName = "1.6.0"
 
     val githubReleasesUrl = (System.getenv("GITHUB_RELEASES_URL") ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
     buildConfigField("String", "GITHUB_RELEASES_URL", "\"$githubReleasesUrl\"")

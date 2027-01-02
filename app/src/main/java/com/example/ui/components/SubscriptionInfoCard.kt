@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SupportAgent
@@ -66,6 +67,9 @@ fun SubscriptionInfoCard(
     onManageClick: () -> Unit,
     onRefreshClick: () -> Unit,
     onOpenUrl: ((String) -> Unit)? = null,
+    autoUpdateEnabled: Boolean = false,
+    autoUpdateIntervalHours: Int = 12,
+    onDetailsClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -150,9 +154,14 @@ fun SubscriptionInfoCard(
                         if (subscription.lastUpdatedMs > 0L) {
                             append("Обновлено: ${formatTimeShort(subscription.lastUpdatedMs)}")
                         }
-                        subscription.updateIntervalHours?.let { hrs ->
+                        if (autoUpdateEnabled) {
                             if (isNotEmpty()) append(" • ")
-                            append("авто ${hrs}ч")
+                            append("автообн. ${autoUpdateIntervalHours}ч")
+                        } else {
+                            subscription.updateIntervalHours?.let { hrs ->
+                                if (isNotEmpty()) append(" • ")
+                                append("авто ${hrs}ч")
+                            }
                         }
                     }
                     if (subtitle.isNotEmpty()) {
@@ -162,6 +171,19 @@ fun SubscriptionInfoCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (onDetailsClick != null) {
+                    IconButton(
+                        onClick = onDetailsClick,
+                        modifier = Modifier.testTag("sub_card_details_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Настройки подписки",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

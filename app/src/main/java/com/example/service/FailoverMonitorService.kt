@@ -64,6 +64,7 @@ class FailoverMonitorService : Service() {
         repo.setServiceRunning(true)
 
         loopJob = scope.launch {
+            var lastSubAutoCheckMs = 0L
             while (isActive) {
                 try {
                     val settings = repo.settingsRepo.getSnapshot()
@@ -74,6 +75,12 @@ class FailoverMonitorService : Service() {
                         else -> "Сбой: ${result.summaryReason.ifBlank { "недоступен" }}"
                     }
                     updateNotification(statusText)
+
+                    val nowMs = System.currentTimeMillis()
+                    if (settings.autoUpdateSubscriptionsEnabled && nowMs - lastSubAutoCheckMs >= 30L * 60_000L) {
+                        lastSubAutoCheckMs = nowMs
+                        runCatching { repo.autoUpdateDueSubscriptionsIfNeeded(nowMs) }
+                    }
 
                     val sleepSec = if (result != null && !result.allOk) {
                         settings.retryDelaySec

@@ -98,7 +98,10 @@ object CustomConfigPatcher {
                             "xhttp" -> networkMode = stream.optJSONObject("xhttpSettings")?.optString("mode")?.ifBlank { null }
                             "splithttp" -> networkMode = stream.optJSONObject("splithttpSettings")?.optString("mode")?.ifBlank { null }
                             "ws" -> networkMode = stream.optJSONObject("wsSettings")?.optString("path")?.ifBlank { null }
+                            "httpupgrade" -> networkMode = stream.optJSONObject("httpupgradeSettings")?.optString("path")?.ifBlank { null }
                             "grpc" -> networkMode = stream.optJSONObject("grpcSettings")?.optString("serviceName")?.ifBlank { null }
+                            "kcp" -> networkMode = stream.optJSONObject("kcpSettings")?.optJSONObject("header")?.optString("type")?.ifBlank { null }
+                            "hysteria" -> networkMode = "v${stream.optJSONObject("hysteriaSettings")?.optInt("version", 2) ?: 2}"
                         }
                         val tls = stream.optJSONObject("tlsSettings")
                             ?: stream.optJSONObject("realitySettings")

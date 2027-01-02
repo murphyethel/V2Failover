@@ -164,6 +164,8 @@ object BackupManager {
             s.splitTunnelPackages.sorted().forEach { put(it) }
         })
         put("githubRepoUrl", s.githubRepoUrl)
+        put("autoUpdateSubscriptionsEnabled", s.autoUpdateSubscriptionsEnabled)
+        put("subscriptionUpdateIntervalHours", s.subscriptionUpdateIntervalHours)
     }
 
     private fun decodeSettings(o: JSONObject): AppSettings {
@@ -209,7 +211,9 @@ object BackupManager {
                 runCatching { SplitTunnelMode.valueOf(raw) }.getOrNull()
             } ?: d.splitTunnelMode,
             splitTunnelPackages = if (o.has("splitTunnelPackages")) pkgs else d.splitTunnelPackages,
-            githubRepoUrl = o.optString("githubRepoUrl", d.githubRepoUrl)
+            githubRepoUrl = o.optString("githubRepoUrl", d.githubRepoUrl),
+            autoUpdateSubscriptionsEnabled = o.optBoolean("autoUpdateSubscriptionsEnabled", d.autoUpdateSubscriptionsEnabled),
+            subscriptionUpdateIntervalHours = o.optInt("subscriptionUpdateIntervalHours", d.subscriptionUpdateIntervalHours).coerceIn(1, 168)
         )
     }
 

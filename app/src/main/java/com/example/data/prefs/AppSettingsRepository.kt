@@ -53,7 +53,9 @@ data class AppSettings(
     val archiveProbeIntervalHours: Int = 6,
     val splitTunnelMode: SplitTunnelMode = SplitTunnelMode.ALL,
     val splitTunnelPackages: Set<String> = emptySet(),
-    val githubRepoUrl: String = ""
+    val githubRepoUrl: String = "",
+    val autoUpdateSubscriptionsEnabled: Boolean = false,
+    val subscriptionUpdateIntervalHours: Int = 12
 ) {
     val tgDcList: List<Pair<String, Int>>
         get() = tgDcEndpointsRaw.split(",")
@@ -101,6 +103,8 @@ class AppSettingsRepository(private val context: Context) {
         val SPLIT_MODE = stringPreferencesKey("split_tunnel_mode")
         val SPLIT_PACKAGES = stringSetPreferencesKey("split_tunnel_packages")
         val GITHUB_REPO_URL = stringPreferencesKey("github_repo_url")
+        val AUTO_UPDATE_SUBS = booleanPreferencesKey("auto_update_subs_enabled")
+        val SUB_UPDATE_INTERVAL_HOURS = intPreferencesKey("sub_update_interval_hours")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -141,7 +145,9 @@ class AppSettingsRepository(private val context: Context) {
                 runCatching { SplitTunnelMode.valueOf(raw) }.getOrNull()
             } ?: SplitTunnelMode.ALL,
             splitTunnelPackages = prefs[Keys.SPLIT_PACKAGES] ?: emptySet(),
-            githubRepoUrl = prefs[Keys.GITHUB_REPO_URL] ?: ""
+            githubRepoUrl = prefs[Keys.GITHUB_REPO_URL] ?: "",
+            autoUpdateSubscriptionsEnabled = prefs[Keys.AUTO_UPDATE_SUBS] ?: false,
+            subscriptionUpdateIntervalHours = prefs[Keys.SUB_UPDATE_INTERVAL_HOURS] ?: 12
         )
     }
 
@@ -182,6 +188,8 @@ class AppSettingsRepository(private val context: Context) {
                 .filter { it.isNotEmpty() }
                 .toSet()
             prefs[Keys.GITHUB_REPO_URL] = next.githubRepoUrl.trim()
+            prefs[Keys.AUTO_UPDATE_SUBS] = next.autoUpdateSubscriptionsEnabled
+            prefs[Keys.SUB_UPDATE_INTERVAL_HOURS] = next.subscriptionUpdateIntervalHours.coerceIn(1, 168)
         }
     }
 }

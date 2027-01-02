@@ -3,6 +3,8 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,17 +20,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,12 +51,17 @@ import com.example.data.db.CustomServerEntity
 import com.example.data.db.SubscriptionEntity
 import com.example.ui.components.formatTimeShort
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SubscriptionsManagerSheet(
     subscriptions: List<SubscriptionEntity>,
     servers: List<CustomServerEntity>,
     isUpdating: Boolean,
     isBusyScanning: Boolean,
+    autoUpdateEnabled: Boolean = false,
+    autoUpdateIntervalHours: Int = 12,
+    onUpdateAutoUpdate: (Boolean, Int) -> Unit = { _, _ -> },
+    onInspectSubscription: (SubscriptionEntity) -> Unit = {},
     onRefreshOne: (SubscriptionEntity) -> Unit,
     onUpdate: (SubscriptionEntity, String, String?) -> Unit,
     onDelete: (SubscriptionEntity) -> Unit,
@@ -94,6 +104,71 @@ fun SubscriptionsManagerSheet(
             }
         }
 
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("subs_auto_update_card"),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (autoUpdateEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                else MaterialTheme.colorScheme.outlineVariant
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Автообновление подписок",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (autoUpdateEnabled) {
+                                "Каждые $autoUpdateIntervalHours ч (при открытии и в фоне)"
+                            } else {
+                                "Обновление только вручную"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = autoUpdateEnabled,
+                        onCheckedChange = { onUpdateAutoUpdate(it, autoUpdateIntervalHours) },
+                        modifier = Modifier.testTag("subs_auto_update_toggle")
+                    )
+                }
+                if (autoUpdateEnabled) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(6, 12, 24, 48).forEach { hrs ->
+                            FilterChip(
+                                selected = autoUpdateIntervalHours == hrs,
+                                onClick = { onUpdateAutoUpdate(true, hrs) },
+                                label = { Text("${hrs}ч") },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("subs_auto_update_interval_${hrs}h")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
 
         if (subscriptions.isEmpty()) {
@@ -112,7 +187,10 @@ fun SubscriptionsManagerSheet(
                     val hasUrl = !sub.url.isNullOrBlank()
                     val count = countBySub[sub.id] ?: 0
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { onInspectSubscription(sub) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sub_row_${sub.id}"),
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -173,6 +251,16 @@ fun SubscriptionsManagerSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                            IconButton(
+                                onClick = { onInspectSubscription(sub) },
+                                modifier = Modifier.testTag("info_sub_button_${sub.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = "Настройки подписки ${sub.name}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                             if (hasUrl) {
                                 IconButton(

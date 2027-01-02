@@ -46,6 +46,7 @@ class V2FailoverVpnService : VpnService() {
     private var monitorJob: Job? = null
     private var standbyJob: Job? = null
     private var archiveJob: Job? = null
+    private var subAutoUpdateJob: Job? = null
 
     @Volatile
     private var activeStandbySlots: List<CandidateProbeSlot> = emptyList()
@@ -71,6 +72,8 @@ class V2FailoverVpnService : VpnService() {
                 standbyJob = null
                 archiveJob?.cancel()
                 archiveJob = null
+                subAutoUpdateJob?.cancel()
+                subAutoUpdateJob = null
                 activeStandbySlots = emptyList()
                 activeArchiveSlots = emptyList()
                 // Stop Xray FIRST, THEN close TUN fd, THEN stopSelf (prevents Go runtime abort on closed fd)
@@ -138,6 +141,7 @@ class V2FailoverVpnService : VpnService() {
             startFailoverLoop()
             startStandbyLoop()
             startArchiveLoop()
+            startSubscriptionAutoUpdateLoop()
         } else {
             val err = XrayCoreEngine.getLastError() ?: "Ошибка запуска Xray"
             repo.setVpnState(running = false, statusText = "Ошибка VPN: $err")
@@ -498,6 +502,39 @@ class V2FailoverVpnService : VpnService() {
         }
     }
 
+    private fun startSubscriptionAutoUpdateLoop() {
+        subAutoUpdateJob?.cancel()
+        if (shuttingDown) return
+        val repo = (application as V2FailoverApp).repository
+
+        subAutoUpdateJob = scope.launch {
+            // Delay first check so tunnel startup is never contended
+            delay(60_000L)
+            while (isActive && !shuttingDown) {
+                try {
+                    val prevActive = repo.getActiveServerOnce()
+                    val res = repo.autoUpdateDueSubscriptionsIfNeeded()
+                    if (res != null && res.updatedSubs > 0) {
+                        val updatedActive = repo.getActiveServerOnce()
+                        if (updatedActive != null && prevActive != null && updatedActive.rawJson != prevActive.rawJson) {
+                            tunnelMutex.withLock {
+                                if (!shuttingDown) {
+                                    startTunnelForServerLocked(updatedActive)
+                                }
+                            }
+                        }
+                    }
+                    // Wake up every 30 minutes to check whether any subscription is due
+                    delay(30L * 60_000L)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    delay(10L * 60_000L)
+                }
+            }
+        }
+    }
+
     private suspend fun shutdownVpnOrdered() {
         tunnelMutex.withLock {
             monitorJob?.cancel()
@@ -506,6 +543,8 @@ class V2FailoverVpnService : VpnService() {
             standbyJob = null
             archiveJob?.cancel()
             archiveJob = null
+            subAutoUpdateJob?.cancel()
+            subAutoUpdateJob = null
             activeStandbySlots = emptyList()
             activeArchiveSlots = emptyList()
             // MUST stop Xray BEFORE closing ParcelFileDescriptor so Go TUN reader never hits a closed fd
@@ -529,6 +568,8 @@ class V2FailoverVpnService : VpnService() {
         standbyJob = null
         archiveJob?.cancel()
         archiveJob = null
+        subAutoUpdateJob?.cancel()
+        subAutoUpdateJob = null
         activeStandbySlots = emptyList()
         activeArchiveSlots = emptyList()
         CoroutineScope(Dispatchers.IO).launch {
@@ -546,6 +587,8 @@ class V2FailoverVpnService : VpnService() {
         standbyJob = null
         archiveJob?.cancel()
         archiveJob = null
+        subAutoUpdateJob?.cancel()
+        subAutoUpdateJob = null
         activeStandbySlots = emptyList()
         activeArchiveSlots = emptyList()
         // Use independent IO scope so Xray finishes stopping cleanly before TUN fd closes

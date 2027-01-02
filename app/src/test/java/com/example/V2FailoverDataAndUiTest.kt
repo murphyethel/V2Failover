@@ -1320,6 +1320,8 @@ class V2FailoverDataAndUiTest {
         composeRule.onNodeWithText("Сбои: 2/4").assertExists()
         composeRule.onNodeWithTag("archive_scan_button").performClick()
         assertEquals(1, scannedCount)
+        composeRule.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasTestTag("archive_pin_77"))
         composeRule.onNodeWithTag("archive_pin_77").performClick()
         assertTrue(pinnedClicked)
     }

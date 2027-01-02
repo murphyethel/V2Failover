@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Visibility
@@ -62,12 +63,18 @@ import com.example.core.SubscriptionMetadataParser
 import com.example.data.db.CustomServerEntity
 import com.example.data.db.SubscriptionEntity
 import com.example.data.prefs.AppSettings
+import com.example.ui.components.ServerTechGlossary
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StatusTone
+import com.example.ui.components.TechBadge
+import com.example.ui.components.TechBadgeTone
+import com.example.ui.components.TechExplanation
+import com.example.ui.components.TechInfoDialog
 import com.example.ui.components.copyToClipboard
 import com.example.ui.components.formatRemainingMinutes
 import com.example.ui.components.formatTimeShort
 import com.example.ui.components.sharePlainText
+import com.example.ui.components.techBadgeColor
 import com.example.ui.theme.JetBrainsMonoFamily
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -87,6 +94,7 @@ fun SubscriptionDetailsSheet(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
+    var selectedTechInfo by remember { mutableStateOf<TechExplanation?>(null) }
     val subServers = remember(allServers, subscription.id) {
         allServers.filter { it.subscriptionId == subscription.id && !it.isArchived }
     }
@@ -273,7 +281,17 @@ fun SubscriptionDetailsSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     protocolCounts.forEach { (proto, cnt) ->
-                        StatusPill(label = "$proto: $cnt", tone = StatusTone.NEUTRAL, showDot = false)
+                        val info = ServerTechGlossary.lookup(proto)
+                        if (info != null) {
+                            TechBadge(
+                                text = "$proto: $cnt",
+                                color = techBadgeColor(TechBadgeTone.PROTOCOL),
+                                onClick = { selectedTechInfo = info },
+                                modifier = Modifier.testTag("sub_proto_badge_${info.key}")
+                            )
+                        } else {
+                            StatusPill(label = "$proto: $cnt", tone = StatusTone.NEUTRAL, showDot = false)
+                        }
                     }
                 }
             }
@@ -312,6 +330,13 @@ fun SubscriptionDetailsSheet(
             }
         }
     }
+
+    selectedTechInfo?.let { info ->
+        TechInfoDialog(
+            explanation = info,
+            onDismiss = { selectedTechInfo = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -329,6 +354,7 @@ fun ServerDetailsSheet(
     }
     var revealSecret by remember { mutableStateOf(false) }
     var showRawJson by remember { mutableStateOf(false) }
+    var selectedTechInfo by remember { mutableStateOf<TechExplanation?>(null) }
     val isBanned = server.bannedUntilMs > System.currentTimeMillis()
 
     Column(
@@ -388,7 +414,12 @@ fun ServerDetailsSheet(
 
         if (summary != null) {
             InspectorSectionCard(title = "Подключение") {
-                InspectorRow(label = "Протокол", value = summary.protocol.uppercase(Locale.US))
+                val protoInfo = ServerTechGlossary.lookup(summary.protocol)
+                InspectorRow(
+                    label = "Протокол",
+                    value = summary.protocol.uppercase(Locale.US),
+                    onInfo = protoInfo?.let { info -> { selectedTechInfo = info } }
+                )
                 val endpoint = listOfNotNull(summary.address, summary.port?.toString()).joinToString(":")
                 if (endpoint.isNotBlank()) {
                     InspectorRow(
@@ -461,14 +492,34 @@ fun ServerDetailsSheet(
             }
 
             InspectorSectionCard(title = "Транспорт и безопасность") {
-                InspectorRow(label = "Транспорт (network)", value = summary.network.uppercase(Locale.US), mono = true)
-                summary.networkMode?.let { InspectorRow(label = "Режим / путь", value = it, mono = true) }
+                val netInfo = ServerTechGlossary.lookup(summary.network)
+                InspectorRow(
+                    label = "Транспорт (network)",
+                    value = summary.network.uppercase(Locale.US),
+                    mono = true,
+                    onInfo = netInfo?.let { info -> { selectedTechInfo = info } }
+                )
+                summary.networkMode?.let { mode ->
+                    val modeInfo = ServerTechGlossary.lookup(mode)
+                    InspectorRow(
+                        label = "Режим / путь",
+                        value = mode,
+                        mono = true,
+                        onInfo = modeInfo?.let { info -> { selectedTechInfo = info } }
+                    )
+                }
                 summary.headerType?.let { InspectorRow(label = "Заголовок (headerType)", value = it, mono = true) }
                 summary.path?.let { InspectorRow(label = "Path", value = it, mono = true) }
                 summary.hostHeader?.let { InspectorRow(label = "Host", value = it, mono = true) }
                 summary.serviceName?.let { InspectorRow(label = "gRPC ServiceName", value = it, mono = true) }
                 summary.authority?.let { InspectorRow(label = "gRPC Authority", value = it, mono = true) }
-                InspectorRow(label = "Безопасность (security)", value = summary.security.uppercase(Locale.US), mono = true)
+                val secInfo = ServerTechGlossary.lookup(summary.security)
+                InspectorRow(
+                    label = "Безопасность (security)",
+                    value = summary.security.uppercase(Locale.US),
+                    mono = true,
+                    onInfo = secInfo?.let { info -> { selectedTechInfo = info } }
+                )
                 summary.sni?.let { InspectorRow(label = "SNI", value = it, mono = true) }
                 summary.fingerprint?.let { InspectorRow(label = "Fingerprint (uTLS)", value = it, mono = true) }
                 summary.alpn?.let { InspectorRow(label = "ALPN", value = it, mono = true) }
@@ -485,13 +536,28 @@ fun ServerDetailsSheet(
                 }
                 summary.obfsType?.let { type ->
                     val obfsText = if (!summary.obfsPassword.isNullOrBlank()) "$type (${summary.obfsPassword})" else type
-                    InspectorRow(label = "Обфускация", value = obfsText, mono = true)
+                    val obfsInfo = ServerTechGlossary.lookup(type)
+                    InspectorRow(
+                        label = "Обфускация",
+                        value = obfsText,
+                        mono = true,
+                        onInfo = obfsInfo?.let { info -> { selectedTechInfo = info } }
+                    )
                 }
             }
 
             InspectorSectionCard(title = "Xray-конфиг и маршрутизация") {
                 InspectorRow(label = "Локальный SOCKS5", value = "${summary.socksEndpoint.host}:${summary.socksEndpoint.port}", mono = true)
-                InspectorRow(label = "Fragment / Noises", value = "Fragment: ${if (summary.hasFragment) "да" else "нет"} • Noises: ${if (summary.hasNoises) "да" else "нет"}")
+                val antiDpiInfo = if (!summary.hasFragment && summary.hasNoises) {
+                    ServerTechGlossary.lookup("noises")
+                } else {
+                    ServerTechGlossary.lookup("fragment")
+                }
+                InspectorRow(
+                    label = "Fragment / Noises",
+                    value = "Fragment: ${if (summary.hasFragment) "да" else "нет"} • Noises: ${if (summary.hasNoises) "да" else "нет"}",
+                    onInfo = antiDpiInfo?.let { info -> { selectedTechInfo = info } }
+                )
                 if (summary.outboundsTags.isNotEmpty()) {
                     InspectorRow(label = "Outbounds", value = summary.outboundsTags.joinToString(", "), mono = true)
                 }
@@ -619,6 +685,13 @@ fun ServerDetailsSheet(
             Text("Открыть патч JSON для пробы", maxLines = 1)
         }
     }
+
+    selectedTechInfo?.let { info ->
+        TechInfoDialog(
+            explanation = info,
+            onDismiss = { selectedTechInfo = null }
+        )
+    }
 }
 
 @Composable
@@ -652,7 +725,8 @@ private fun InspectorRow(
     label: String,
     value: String,
     mono: Boolean = false,
-    onCopy: (() -> Unit)? = null
+    onCopy: (() -> Unit)? = null,
+    onInfo: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -674,6 +748,16 @@ private fun InspectorRow(
                 },
                 color = MaterialTheme.colorScheme.onSurface
             )
+        }
+        if (onInfo != null) {
+            IconButton(onClick = onInfo) {
+                Icon(
+                    imageVector = Icons.Outlined.HelpOutline,
+                    contentDescription = "Пояснение для $label",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
         if (onCopy != null) {
             IconButton(onClick = onCopy) {

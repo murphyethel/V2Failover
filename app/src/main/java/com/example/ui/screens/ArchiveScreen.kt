@@ -55,9 +55,13 @@ import com.example.data.db.CustomServerEntity
 import com.example.data.prefs.ArchiveProbeMode
 import com.example.ui.MainUiState
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ServerTechBadgesRow
+import com.example.ui.components.ServerTechGlossary
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StatusTone
 import com.example.ui.components.TechBadge
+import com.example.ui.components.TechExplanation
+import com.example.ui.components.TechInfoDialog
 import com.example.ui.components.formatTimeShort
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -89,6 +93,7 @@ fun ArchiveScreen(
             )
     }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var selectedTechInfo by remember { mutableStateOf<TechExplanation?>(null) }
 
     val settings = state.settings
     val modeLabel = when (settings.archiveProbeMode) {
@@ -245,6 +250,7 @@ fun ArchiveScreen(
                     onSetActive = { onSetActive(server) },
                     onToggleFavorite = { onToggleFavorite(server) },
                     onTogglePinned = { onTogglePinned(server) },
+                    onTechClick = { key -> ServerTechGlossary.lookup(key)?.let { selectedTechInfo = it } },
                     onDelete = { onDeleteServer(server) }
                 )
             }
@@ -275,6 +281,13 @@ fun ArchiveScreen(
             }
         )
     }
+
+    selectedTechInfo?.let { info ->
+        TechInfoDialog(
+            explanation = info,
+            onDismiss = { selectedTechInfo = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -288,6 +301,7 @@ private fun ArchivedServerCard(
     onSetActive: () -> Unit,
     onToggleFavorite: () -> Unit,
     onTogglePinned: () -> Unit,
+    onTechClick: (String) -> Unit,
     onDelete: () -> Unit
 ) {
     val dateFmt = remember { SimpleDateFormat("dd.MM", Locale.getDefault()) }
@@ -349,6 +363,15 @@ private fun ArchivedServerCard(
                     TechBadge(text = "ЗАКРЕПЛЁН", color = MaterialTheme.colorScheme.tertiary)
                 }
             }
+
+            ServerTechBadgesRow(
+                protocol = server.protocol,
+                network = server.network,
+                security = server.security,
+                hasFragment = server.hasFragment,
+                onTechClick = onTechClick,
+                testTagPrefix = "archive_tech_${server.id}"
+            )
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

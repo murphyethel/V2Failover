@@ -106,9 +106,13 @@ import com.example.data.db.SubscriptionEntity
 import com.example.ui.MainUiState
 import com.example.ui.components.SubscriptionInfoCard
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ServerTechBadgesRow
+import com.example.ui.components.ServerTechGlossary
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StatusTone
 import com.example.ui.components.TechBadge
+import com.example.ui.components.TechExplanation
+import com.example.ui.components.TechInfoDialog
 import com.example.ui.components.copyToClipboard
 import com.example.ui.components.formatRemainingMinutes
 import com.example.ui.components.formatTimeShort
@@ -234,6 +238,7 @@ fun ServersScreen(
     var showSubManager by remember { mutableStateOf(false) }
     var inspectingSub by remember { mutableStateOf<SubscriptionEntity?>(null) }
     var inspectingServer by remember { mutableStateOf<CustomServerEntity?>(null) }
+    var selectedTechInfo by remember { mutableStateOf<TechExplanation?>(null) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -885,6 +890,9 @@ fun ServersScreen(
                         onToggleFavorite = { onToggleFavorite(server) },
                         onInspectDetails = { inspectingServer = server },
                         onInspectPatch = { onInspectPatch(server) },
+                        onTechClick = { key ->
+                            ServerTechGlossary.lookup(key)?.let { selectedTechInfo = it }
+                        },
                         onUnban = { onUnban(server) },
                         onDelete = { onDelete(server) }
                     )
@@ -1016,6 +1024,13 @@ fun ServersScreen(
             )
         }
     }
+
+    selectedTechInfo?.let { info ->
+        TechInfoDialog(
+            explanation = info,
+            onDismiss = { selectedTechInfo = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1029,6 +1044,7 @@ private fun ServerCard(
     onToggleFavorite: () -> Unit,
     onInspectDetails: () -> Unit,
     onInspectPatch: () -> Unit,
+    onTechClick: (String) -> Unit,
     onUnban: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -1077,11 +1093,12 @@ private fun ServerCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         val meta = buildString {
-                            append(server.protocol.uppercase())
-                            append(" · ")
-                            append(server.network)
-                            append(" · :")
+                            append(":")
                             append(server.socksPort)
+                            server.networkMode?.takeIf { it.isNotBlank() }?.let { mode ->
+                                append(" · ")
+                                append(mode)
+                            }
                             if (isBanned) append(" · ПАУЗА ${formatRemainingMinutes(server.bannedUntilMs)}")
                         }
                         Text(
@@ -1180,6 +1197,16 @@ private fun ServerCard(
                     }
                 }
             }
+
+            ServerTechBadgesRow(
+                protocol = server.protocol,
+                network = server.network,
+                security = server.security,
+                hasFragment = server.hasFragment,
+                onTechClick = onTechClick,
+                testTagPrefix = "server_tech_${server.id}",
+                modifier = Modifier.padding(end = 8.dp)
+            )
 
             if (server.lastYoutubeOk != null || server.lastTelegramOk != null || server.lastGeminiOk != null || server.lastAdStatus != null) {
                 FlowRow(

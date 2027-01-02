@@ -64,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,9 +85,13 @@ import com.example.data.db.CustomServerEntity
 import com.example.ui.MainUiState
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.HeroMeshCard
+import com.example.ui.components.ServerTechBadgesRow
+import com.example.ui.components.ServerTechGlossary
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StatusTone
 import com.example.ui.components.TechBadge
+import com.example.ui.components.TechExplanation
+import com.example.ui.components.TechInfoDialog
 import com.example.ui.components.formatRemainingMinutes
 import com.example.ui.components.formatTimeShort
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -117,6 +122,7 @@ fun MonitorScreen(
     val runtime = state.runtime
     val active = state.activeServer
     val probeResult = runtime.lastProbeResult
+    var selectedTechInfo by remember { mutableStateOf<TechExplanation?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -205,21 +211,25 @@ fun MonitorScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     TechBadge(
                         text = runtime.effectiveProxyTarget,
                         color = MaterialTheme.colorScheme.secondary
                     )
                     if (active != null) {
-                        TechBadge(
-                            text = "${active.protocol.uppercase()} • ${active.network.uppercase()}",
-                            color = MaterialTheme.colorScheme.primary
+                        ServerTechBadgesRow(
+                            protocol = active.protocol,
+                            network = active.network,
+                            security = active.security,
+                            hasFragment = active.hasFragment,
+                            onTechClick = { key ->
+                                ServerTechGlossary.lookup(key)?.let { selectedTechInfo = it }
+                            },
+                            testTagPrefix = "monitor_tech"
                         )
-                        if (active.hasFragment) {
-                            TechBadge(text = "FRAGMENT", color = MaterialTheme.colorScheme.tertiary)
-                        }
                         if (!state.settings.autoSwitchEnabled) {
                             StatusPill(
                                 label = "ЗАФИКСИРОВАН",
@@ -805,7 +815,8 @@ fun MonitorScreen(
                             tierLabel = "ПРИОРИТЕТ 1",
                             tierTone = StatusTone.OK,
                             onSelect = { onSelectServer(candidate) },
-                            onToggleFavorite = { onToggleFavorite(candidate) }
+                            onToggleFavorite = { onToggleFavorite(candidate) },
+                            onTechClick = { key -> ServerTechGlossary.lookup(key)?.let { selectedTechInfo = it } }
                         )
                     }
                 }
@@ -825,7 +836,8 @@ fun MonitorScreen(
                             tierLabel = "РЕЗЕРВ 2",
                             tierTone = StatusTone.INFO,
                             onSelect = { onSelectServer(candidate) },
-                            onToggleFavorite = { onToggleFavorite(candidate) }
+                            onToggleFavorite = { onToggleFavorite(candidate) },
+                            onTechClick = { key -> ServerTechGlossary.lookup(key)?.let { selectedTechInfo = it } }
                         )
                     }
                 }
@@ -845,7 +857,8 @@ fun MonitorScreen(
                             tierLabel = formatRemainingMinutes(candidate.bannedUntilMs),
                             tierTone = StatusTone.WARN,
                             onSelect = { onSelectServer(candidate) },
-                            onToggleFavorite = { onToggleFavorite(candidate) }
+                            onToggleFavorite = { onToggleFavorite(candidate) },
+                            onTechClick = { key -> ServerTechGlossary.lookup(key)?.let { selectedTechInfo = it } }
                         )
                     }
                 }
@@ -853,6 +866,13 @@ fun MonitorScreen(
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+
+    selectedTechInfo?.let { info ->
+        TechInfoDialog(
+            explanation = info,
+            onDismiss = { selectedTechInfo = null }
+        )
     }
 }
 
@@ -1194,7 +1214,8 @@ private fun CandidateQueueRow(
     tierLabel: String,
     tierTone: StatusTone,
     onSelect: () -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    onTechClick: (String) -> Unit
 ) {
     Surface(
         modifier = Modifier
@@ -1247,11 +1268,10 @@ private fun CandidateQueueRow(
                         )
                         Text(
                             text = buildString {
-                                append("${server.protocol.uppercase()} / ${server.network.uppercase()}")
                                 when (server.lastGeminiOk) {
-                                    true -> append(" • Gemini OK")
-                                    false -> append(" • Gemini ✗")
-                                    null -> {}
+                                    true -> append("Gemini OK")
+                                    false -> append("Gemini ✗")
+                                    null -> append("Ожидает проверки")
                                 }
                                 server.lastTotalLatencyMs?.let { append(" • ${it} мс") }
                             },
@@ -1274,8 +1294,17 @@ private fun CandidateQueueRow(
                     )
                 }
             }
+            ServerTechBadgesRow(
+                protocol = server.protocol,
+                network = server.network,
+                security = server.security,
+                hasFragment = server.hasFragment,
+                onTechClick = onTechClick,
+                testTagPrefix = "queue_tech_${server.id}",
+                modifier = Modifier.padding(start = 46.dp, end = 10.dp)
+            )
             FlowRow(
-                modifier = Modifier.padding(start = 46.dp, end = 10.dp, top = 4.dp),
+                modifier = Modifier.padding(start = 46.dp, end = 10.dp, top = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {

@@ -29,6 +29,9 @@ class FailoverMonitorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loopJob: Job? = null
 
+    @Volatile
+    private var lastNotificationText: String = "Запуск проверки YouTube и Telegram…"
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -38,24 +41,68 @@ class FailoverMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            ServiceKeepAlivePrefs.setMonitorDesiredRunning(this, false)
             stopMonitoring()
+            stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val notif = buildNotification("Запуск проверки YouTube и Telegram…")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notif,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
+        if (intent == null) {
+            // OS restarted START_STICKY service after kill / Clear All — only continue if user had it enabled
+            if (!ServiceKeepAlivePrefs.isMonitorDesiredRunning(this)) {
+                stopForegroundCompat()
+                stopSelf()
+                return START_NOT_STICKY
+            }
         } else {
-            startForeground(NOTIFICATION_ID, notif)
+            ServiceKeepAlivePrefs.setMonitorDesiredRunning(this, true)
+        }
+
+        if (!startForegroundWithNotif(lastNotificationText)) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         startMonitoring()
         return START_STICKY
+    }
+
+    private fun startForegroundWithNotif(text: String): Boolean {
+        lastNotificationText = text
+        val notif = buildNotification(text)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notif)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun stopForegroundCompat() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (ServiceKeepAlivePrefs.isMonitorDesiredRunning(this)) {
+            startForegroundWithNotif(lastNotificationText)
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun startMonitoring() {
@@ -124,13 +171,16 @@ class FailoverMonitorService : Service() {
     }
 
     private fun updateNotification(text: String) {
+        lastNotificationText = text
         val nm = getSystemService(NotificationManager::class.java) ?: return
         nm.notify(NOTIFICATION_ID, buildNotification(text))
     }
 
     private fun buildNotification(contentText: String): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val openPending = PendingIntent.getActivity(
             this,
@@ -153,7 +203,11 @@ class FailoverMonitorService : Service() {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(getString(R.string.notif_title))
             .setContentText(contentText)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
+            .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPending)
             .addAction(0, getString(R.string.monitor_stop_service), stopPending)

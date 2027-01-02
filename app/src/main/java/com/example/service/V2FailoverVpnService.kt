@@ -57,6 +57,9 @@ class V2FailoverVpnService : VpnService() {
     @Volatile
     private var shuttingDown = false
 
+    @Volatile
+    private var lastNotificationText: String = "Подключение к Xray-core…"
+
     override fun onCreate() {
         super.onCreate()
         createChannel()
@@ -66,6 +69,7 @@ class V2FailoverVpnService : VpnService() {
         when (intent?.action) {
             ACTION_STOP -> {
                 shuttingDown = true
+                ServiceKeepAlivePrefs.setVpnDesiredRunning(this, false)
                 monitorJob?.cancel()
                 monitorJob = null
                 standbyJob?.cancel()
@@ -81,32 +85,98 @@ class V2FailoverVpnService : VpnService() {
                     withContext(NonCancellable) {
                         shutdownVpnOrdered()
                     }
+                    stopForegroundCompat()
                     stopSelf()
                 }
                 return START_NOT_STICKY
             }
             ACTION_RELOAD -> {
                 shuttingDown = false
-                startForegroundWithNotif("Переключение сервера…")
+                ServiceKeepAlivePrefs.setVpnDesiredRunning(this, true)
+                if (!startForegroundWithNotif("Переключение сервера…")) {
+                    ServiceKeepAlivePrefs.setVpnDesiredRunning(this, false)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                scope.launch { connectActiveServer() }
+                return START_STICKY
+            }
+            ACTION_START -> {
+                shuttingDown = false
+                ServiceKeepAlivePrefs.setVpnDesiredRunning(this, true)
+                if (!startForegroundWithNotif("Подключение к Xray-core…")) {
+                    ServiceKeepAlivePrefs.setVpnDesiredRunning(this, false)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 scope.launch { connectActiveServer() }
                 return START_STICKY
             }
             else -> {
+                // System restarted the START_STICKY service (intent == null) after process kill / Clear All
+                if (!ServiceKeepAlivePrefs.isVpnDesiredRunning(this)) {
+                    shuttingDown = true
+                    stopForegroundCompat()
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                if (prepare(this) != null) {
+                    // VPN permission was revoked while the process was stopped
+                    ServiceKeepAlivePrefs.setVpnDesiredRunning(this, false)
+                    shuttingDown = true
+                    stopForegroundCompat()
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 shuttingDown = false
-                startForegroundWithNotif("Подключение к Xray-core…")
+                if (vpnInterface != null) {
+                    // Tunnel is already active — keep it alive without interruption
+                    startForegroundWithNotif(lastNotificationText)
+                    return START_STICKY
+                }
+                if (!startForegroundWithNotif("Восстановление VPN…")) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 scope.launch { connectActiveServer() }
                 return START_STICKY
             }
         }
     }
 
-    private fun startForegroundWithNotif(text: String) {
+    private fun startForegroundWithNotif(text: String): Boolean {
+        lastNotificationText = text
         val notif = buildNotification(text)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, notif)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, notif)
+            }
+            true
+        } catch (_: Exception) {
+            false
         }
+    }
+
+    private fun stopForegroundCompat() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Never tear down the VPN when the user swipes the app away or taps "Clear all" in recents.
+        // Re-assert the ongoing foreground notification so OEM task killers keep the tunnel alive.
+        if (!shuttingDown && ServiceKeepAlivePrefs.isVpnDesiredRunning(this)) {
+            startForegroundWithNotif(lastNotificationText)
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     private suspend fun connectActiveServer() {
@@ -115,8 +185,10 @@ class V2FailoverVpnService : VpnService() {
 
         val active = repo.getActiveServerOnce()
         if (active == null) {
+            ServiceKeepAlivePrefs.setVpnDesiredRunning(this, false)
             repo.setVpnState(running = false, statusText = "Нет активного сервера для подключения")
             shutdownVpnOrdered()
+            stopForegroundCompat()
             stopSelf()
             return
         }
@@ -144,9 +216,11 @@ class V2FailoverVpnService : VpnService() {
             startSubscriptionAutoUpdateLoop()
         } else {
             val err = XrayCoreEngine.getLastError() ?: "Ошибка запуска Xray"
+            ServiceKeepAlivePrefs.setVpnDesiredRunning(this, false)
             repo.setVpnState(running = false, statusText = "Ошибка VPN: $err")
             repo.recordSystemLog("ERROR", active.remarks, "Не удалось запустить VPN: $err")
             shutdownVpnOrdered()
+            stopForegroundCompat()
             stopSelf()
         }
     }
@@ -562,6 +636,7 @@ class V2FailoverVpnService : VpnService() {
 
     override fun onRevoke() {
         shuttingDown = true
+        ServiceKeepAlivePrefs.setVpnDesiredRunning(this, false)
         monitorJob?.cancel()
         monitorJob = null
         standbyJob?.cancel()
@@ -574,6 +649,7 @@ class V2FailoverVpnService : VpnService() {
         activeArchiveSlots = emptyList()
         CoroutineScope(Dispatchers.IO).launch {
             shutdownVpnOrdered()
+            stopForegroundCompat()
             stopSelf()
         }
         super.onRevoke()
@@ -613,13 +689,16 @@ class V2FailoverVpnService : VpnService() {
 
     private fun updateNotification(text: String) {
         if (shuttingDown) return
+        lastNotificationText = text
         val nm = getSystemService(NotificationManager::class.java) ?: return
         nm.notify(NOTIFICATION_ID, buildNotification(text))
     }
 
     private fun buildNotification(contentText: String): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val openPending = PendingIntent.getActivity(
             this,
@@ -640,7 +719,11 @@ class V2FailoverVpnService : VpnService() {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("V2Failover VPN (Xray-core)")
             .setContentText(contentText)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
+            .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPending)
             .addAction(0, "Отключить", stopPending)
